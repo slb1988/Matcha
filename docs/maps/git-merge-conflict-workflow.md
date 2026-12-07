@@ -57,8 +57,41 @@ flowchart TD
 | 6 解决 | 编辑文件；`git add 文件` | `git add` 的含义是“这个文件我解决完了” |
 | 7 验证 | `grep -n '^<<<<<<<\|^=======\|^>>>>>>>' 文件`；`git diff --cached --check`；编译；测试 | git **不会**阻止你 add 带标记的文件，要自己查 |
 | 8 提交 | `git commit`（合并中不带 `-m` 会用 `.git/MERGE_MSG` 作默认信息） | 提交后 `.git/MERGE_HEAD` 被删除，合并状态结束 |
-| 9 审计 | `git show --remerge-diff <合并提交>` | 只显示“人在 git 自动结果之上改了什么”，最适合事后复查冲突解法 |
+| 9 审计 | `git show --remerge-diff <合并提交>`；**本仓库另加** `powershell -ExecutionPolicy Bypass -File tools/check-changelog.ps1` | remerge-diff 只显示“人在 git 自动结果之上改了什么”；CHANGELOG 检查见下一节 |
 | 10 推送 | `git push` | 本仓库需用户确认（`AGENTS.md:15`） |
+
+## 本仓库的特例：CHANGELOGS.md 自动合并 + review（2026-12-07 起）
+
+`.gitattributes` 里 `CHANGELOGS.md merge=union`（`git check-attr merge -- CHANGELOGS.md` → `CHANGELOGS.md: merge: union`）。union 驱动在冲突块里不写标记，而是**先放 ours 的行、再放 theirs 的行**；两边相同的行（比如同一个日期标题）会对齐成一份。所以 `CHANGELOGS.md` 不会再出现在 `UU` 列表里，合并若没有别的冲突会**直接自动提交**。代价是 union 出错不报错，于是 `AGENTS.md:21` 要求每次合并后跑检查脚本。
+
+```mermaid
+flowchart TD
+    M["git merge / pull / rebase"] --> U["CHANGELOGS.md 走 union<br/>ours 行在前, theirs 行在后, 不报冲突"]
+    U --> O{其他文件有冲突?}
+    O -- 是 --> H["照常手工解决 → git add"]
+    H --> C
+    O -- 否 --> AC["git 自动生成合并提交"]
+    AC --> C["check-changelog.ps1"]
+    C --> R{exit 0?}
+    R -- 是 --> D["完成（仍需编译 + 测试）"]
+    R -- 否 --> T["整理: 同日期并一段, 新日期在上,<br/>补标题前空行, 条目内容不改"]
+    T --> A{合并提交已推送?}
+    A -- 否 --> AM["git commit --amend 并入合并提交"]
+    A -- 是 --> FX["单独提交 docs(changelog): …"]
+    AM --> C
+    FX --> C
+```
+
+`tools/check-changelog.ps1` 查四件事（证据：`tools/check-changelog.ps1:21`、`:26`、`:29`、`:34`）：
+
+| 检查 | 报错原文 | union 什么时候会造成它 |
+|---|---|---|
+| 残留冲突标记（`<<<<<<<` / `=======` / `>>>>>>>` / `\|\|\|\|\|\|\|` 开头） | `N: leftover conflict marker: …` | union 本身不会；驱动被绕过（例如 `.gitattributes` 不在当前提交里）时会 |
+| 重复日期标题 | `N: duplicate section '## D' (first at line M)` | 两边加的日期段不在同一位置对齐时 |
+| 日期不是倒序 | `N: '## D' is newer than '## P' above it (line M)` | 对方（theirs）加的日期比我方新：union 固定 ours 在前 |
+| 日期标题前没有空行 | `N: no blank line before '## D' …` | union 拼接时经常吞掉段间空行 |
+
+2026-12-07 的三个实验（详见交接卡“后续”）：重放 `3052792`+`6118b61` → 自动合并成功，只比手工结果少一个空行；两边同日期各加一条 → 正确地并成一段；对方日期更新 → 顺序错 + 重复，脚本报出。
 
 ## 核心概念
 
@@ -207,6 +240,7 @@ flowchart TD
 | 本仓库只暂存自己的改动，不 `git add -A` | 有并发会话在同一工作区改文件，`-A` 会把别人做了一半的改动提交进去 |
 | 合并 / 推送需用户确认（`AGENTS.md:9`、`AGENTS.md:15`） | 违反项目纪律 |
 | `CHANGELOGS.md` 新的在上（`CHANGELOGS.md:3`） | 解冲突时顺序放反 = 文档错误 |
+| 每次 merge / pull / rebase 后跑 `tools/check-changelog.ps1` 且 exit 0（`AGENTS.md:21`） | union 不报冲突，重复日期标题、顺序颠倒、标题粘在上一条后面都会静默进入提交 |
 
 ## 决策与取舍
 
@@ -217,13 +251,13 @@ flowchart TD
 | CHANGELOG 冲突两边都留、按日期倒序 | AI（依据 `CHANGELOGS.md:3`） | 两边是不同改动的记录，没有二选一的理由 | 交接卡决定 3 |
 | 用 sed 机械去标记 | AI | 快，但必须先 grep 确认 `=======` 只出现在冲突里 | 交接卡决定 4 |
 | 验证只做 bcompare 编译 + bc-engine-table 测试 | AI | 远端代码改动只在 bc-engine-table；全量测试慢。代价：可能漏掉跨 crate 影响 | 交接卡决定 5 |
-| 不配置 `merge=union` / rerere 自动解 CHANGELOG | 待用户拍板（AI 推荐不配） | union 会静默错位且不报冲突 | 交接卡“需要我拍板”1 |
+| **`CHANGELOGS.md` 用 `merge=union` 自动合并，合并后跑 `tools/check-changelog.ps1` review，必要时整理**（`.gitattributes`、`AGENTS.md:18`–`22`，提交 `0789bc5`） | **用户（2026-12-07）**；AI 当初推荐不配，被否 | 省掉每次手工解 CHANGELOG 冲突；union“出错不报”的缺点由强制 review 兜底。实验：同日期两边追加 → union 自动并成一段（正确）；对方日期更新 → 顺序错 + 重复标题，脚本报出 | [交接卡](../handoffs/2026-12-07-merge-origin-master-changelog-conflict.md)“需要我拍板”1 ✅、“后续” |
+| 合并 `CHANGELOGS.md` 里 5 个重复的 `## 2026-11-15`；不改 `fa70164` 那条的 `## 2026-11-20` 日期 | **用户（2026-12-07）**拍板整理；“不改已有日期”由 AI 定 | 只删标题不动条目（`dcee38f`，8 行删除）；日期标工作日还是提交日无法判断，保持原样 | 交接卡“需要我拍板”2 ✅ |
+| 不开 rerere | AI（2026-12-07） | rerere 复用“同一个冲突”的解法，CHANGELOG 每次冲突内容都不同，用不上；union 已覆盖 | 交接卡“需要我拍板”1 |
 | 本机 `merge.conflictstyle` 保持默认 | 从配置推断（没人改过） | 默认风格看不到 base 段；推荐 zdiff3，但属于个人全局配置，没改 | 本地图“冲突标记”一节 |
 
 ## 待决与未验证
 
-- 待决：CHANGELOG 冲突是否自动化（`merge=union` / rerere）→ [交接卡 拍板 1](../handoffs/2026-12-07-merge-origin-master-changelog-conflict.md)
-- 待决：`CHANGELOGS.md` 已有 5 个重复的 `## 2026-11-15` 标题、`fa70164` 条目放在 `## 2026-11-20` 段，是否整理 → [交接卡 拍板 2](../handoffs/2026-12-07-merge-origin-master-changelog-conflict.md)
 - 未验证：合并后全 workspace `cargo test` 通过 → [交接卡 未验证 1](../handoffs/2026-12-07-merge-origin-master-changelog-conflict.md)
 - 部分验证：自动合并文件语义正确（remerge-diff 已证明人工只动了 CHANGELOG；语义只由编译 + 单 crate 测试担保）→ [交接卡 未验证 2](../handoffs/2026-12-07-merge-origin-master-changelog-conflict.md)
 
@@ -284,11 +318,13 @@ cd /d/Github/Matcha
 git worktree remove ../matcha-merge-lab
 git branch -D lab-ours
 ```
-（注：这个复现里 ours 是 `3052792`，没有 lock 提交，所以不会涉及 `Cargo.lock`。）
+（注：这个复现里 ours 是 `3052792`，没有 lock 提交，所以不会涉及 `Cargo.lock`；它也早于 `.gitattributes`（`0789bc5`），所以冲突照样出现。想看 union 的效果，在 `git merge` 之前先执行 `echo 'CHANGELOGS.md merge=union' > .gitattributes`，预期输出变成 `Merge made by the 'ort' strategy.`，再跑 `powershell -ExecutionPolicy Bypass -File /d/Github/Matcha/tools/check-changelog.ps1 -Path CHANGELOGS.md`——因为是旧提交，会报出当时那 4 个重复的 `## 2026-11-15`。）
 
 ## 相关文档
 
-- `AGENTS.md`：分支纪律（第 9 行）、提交纪律（第 13–16 行）
+- `AGENTS.md`：分支纪律（第 9 行）、提交纪律（第 13–16 行）、合并纪律（第 18–22 行）
+- `.gitattributes`：`CHANGELOGS.md merge=union`
+- `tools/check-changelog.ps1`：合并后 review `CHANGELOGS.md` 的检查脚本
 - `CHANGELOGS.md:3`：“最新在最上”规则
 
 ## 相关交接卡

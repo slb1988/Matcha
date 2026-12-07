@@ -6,7 +6,7 @@
 
 | 系统 | 一句话说明 | 代码入口 | 掌握情况 |
 |---|---|---|---|
-| [git-merge-conflict-workflow](git-merge-conflict-workflow.md) | 把 origin/master 合进本地分支、解冲突、验证、提交的标准流程，以及本仓库的额外规矩 | `AGENTS.md`（第 9、13–16 行）、`CHANGELOGS.md:3` | 只做了地图；待拍板 2 |
+| [git-merge-conflict-workflow](git-merge-conflict-workflow.md) | 把 origin/master 合进本地分支、解冲突、验证、提交的标准流程，以及本仓库的额外规矩 | `AGENTS.md`（第 9、13–16 行）、`CHANGELOGS.md:3` | 只做了地图；拍板已落地（union + check-changelog.ps1） |
 
 ## GUI
 

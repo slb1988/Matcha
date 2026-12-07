@@ -37,7 +37,7 @@ map: ../maps/git-merge-conflict-workflow.md
 
 **三条结论**
 
-1. 这次冲突是最典型的一类：**两边在同一个文件的同一位置（文件头部）各自追加内容**。这种冲突的正确解法几乎总是“两边都要，按规则排序”，不是二选一。`CHANGELOGS.md` 只要两条分支都写了新日期段，以后每次合并都会这样冲突。
+1. 这次冲突是最典型的一类：**两边在同一个文件的同一位置（文件头部）各自追加内容**。这种冲突的正确解法几乎总是“两边都要，按规则排序”，不是二选一。`CHANGELOGS.md` 只要两条分支都写了新日期段，就会这样冲突——**2026-12-07 起已改为 union 自动合并 + 合并后跑 `tools/check-changelog.ps1` review**（见“后续”），所以以后不会再报这个冲突，但每次合并后必须跑脚本。
 2. **“自动合并成功” ≠ “合并正确”**。这次 4 个文件是 git 自动合的，我只用 `cargo build -p bcompare`（dev-build.ps1）和 `cargo test -p bc-engine-table` 验证，没跑全 workspace 的 `cargo test`，也没有逐行审阅自动合并的内容。
 3. 合并前先看清三件事再动手：工作区是否干净（`git status --short`）、两边各自领先几个提交（`git rev-list --left-right --count master...origin/master`）、两边各改了哪些文件（`git log --stat`）。这三条决定了用什么方式合并、会在哪冲突。
 
@@ -48,7 +48,9 @@ map: ../maps/git-merge-conflict-workflow.md
    - B. 在 `.gitattributes` 加 `CHANGELOGS.md merge=union`：git 用“两边都保留”的策略自动合并。风险：union 不保证顺序、会把两边的日期标题按行交错拼起来，可能出现标题和条目错位，且出错时**不报冲突**，更难发现。
    - C. 开 `git config rerere.enabled true`：同样的冲突解过一次后自动复用。对 CHANGELOG 这种“每次内容都不同”的冲突几乎没用。
    - 推荐 A。CHANGELOG 冲突解起来 1 分钟，自动化带来的“静默错位”风险更大。不决定不会卡住任何事。
+   - **✅ 已拍板（2026-12-07，用户）**：原话「CHANGELOG 冲突 也要处理，一般先自动处理，然后ai review下，必要时」。即选 B 的变体：**union 自动合并 + 每次合并后 AI 用脚本 review、必要时整理**，用 review 弥补 union“出错不报”的缺点。落地为提交 `0789bc5`：`.gitattributes`（`CHANGELOGS.md merge=union`）、`tools/check-changelog.ps1`、`AGENTS.md` 新增“合并纪律”一节。
 2. **`CHANGELOGS.md` 里已有重复日期标题要不要整理？** 合并后检查发现 `## 2026-11-15` 出现了 5 次（第 220、276、293、301、309 行），这在合并前就存在，不是这次引入的。另外远端 `fa70164`（提交日期 11-28）把自己的条目写在了 `## 2026-11-20` 段下（第 51 行）。是否合并同日期段、是否按提交日期重排，由你决定。推荐：合并同日期段，不改已有日期。不决定不卡任何事。
+   - **✅ 已拍板（2026-12-07，用户）**：「要整理的」。提交 `dcee38f`：删掉后 4 个 `## 2026-11-15` 标题及其后的空行，5 段并成一段，条目内容和顺序不变（diff 只有 8 行删除）。`fa70164` 那条放在 `## 2026-11-20` 下的条目**没改**——它不是重复也不违反倒序，日期标的是工作日还是提交日无法从仓库判断，按“不改已有日期”保留。
 
 **你替我做了、但我没要求的决定**
 
@@ -77,7 +79,7 @@ map: ../maps/git-merge-conflict-workflow.md
 
 1. （可直接做）跑一次全量 `cargo test`，补上未验证假设 1。
 2. （可直接做）`git show --remerge-diff 561f636` 看一眼人工解决部分，确认只有 CHANGELOGS 的排序。
-3. （等你拍板）CHANGELOG 冲突是否自动化（拍板 1）、重复日期标题是否整理（拍板 2）。
+3. ~~（等你拍板）CHANGELOG 冲突是否自动化（拍板 1）、重复日期标题是否整理（拍板 2）。~~ 已完成，见“后续” 2026-12-07 第 3 条。
 4. 推送已完成（14:38:25，非我执行），无需再做。
 
 ## 怎么解决的
@@ -152,6 +154,18 @@ map: ../maps/git-merge-conflict-workflow.md
    ```
 6. **合并提交前必须编译 + 测试**（本仓库：`powershell -ExecutionPolicy Bypass -File tools/dev-build.ps1` + 受影响 crate 的 `cargo test -p <crate>`）。
 7. **事后审计合并**：`git show --cc <merge>`（只显示两边都不同的块）或 `git show --remerge-diff <merge>`（只显示人工改动）。
+8. **“两边追加”型文件用 union 自动合并 + 脚本 review**（2026-12-07 用户拍板后加入）
+   - 适用：CHANGELOG、追加式日志、列表类文件——冲突几乎都是双方在同一处追加、解法总是“两边都留”。
+   - 做法：`.gitattributes` 写 `<文件> merge=union`；合并后跑检查脚本（本仓库 `powershell -ExecutionPolicy Bypass -File tools/check-changelog.ps1`），报问题再整理，未推送就 `git commit --amend` 并入合并提交。
+   - 原因：union 出错时不报冲突（重复标题、顺序错、空行丢失），只能靠事后检查兜底。
+   - 证据：“后续”里的 (a)(b)(c) 三个实验。
+9. **在一次性 worktree 里做合并实验，不碰主工作区**
+   ```bash
+   git worktree add -q ../lab <起点提交>; cd ../lab; git switch -q -c lab-x
+   # …试验…
+   cd -; git worktree remove --force ../lab; git branch -q -D lab-x
+   ```
+   证据：本次两次实验都这样做，主工作区和 master 未受影响（`git worktree list` 只剩主目录）。
 
 以前的卡：`docs/handoffs/` 是本次新建的，没有更早的卡可比对，暂无重复出现的做法。
 
@@ -324,3 +338,14 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git log --oneline -1
 
 - 2026-12-07：交接卡由 `/pi:absorb` 生成；同时新建地图 `docs/maps/git-merge-conflict-workflow.md`。
 - 2026-12-07：部分验证“未验证假设 2”——`git show --remerge-diff 561f636` 只列出 `CHANGELOGS.md`，内容只有删掉 `<<<<<<<` / `>>>>>>>` 两行、把 `=======` 换成空行。说明人工解决没改任何条目内容，其余文件是 git 自动合并原样结果。自动合并文件的**语义**正确性仍只由编译 + `bc-engine-table` 测试担保。
+- 2026-12-07（用户提交 `f7d9c8f update doc`）：交接卡、地图和两份索引进了版本库。
+- 2026-12-07：用户拍板两件事（见摘要“需要我拍板的事”1、2 的 ✅），落地为两个本地提交：
+  - `dcee38f docs(changelog): fold duplicate 2026-11-15 headings into one section`
+  - `0789bc5 chore(git): auto-merge CHANGELOGS.md with union, then review with check-changelog.ps1`——新增 `.gitattributes`、`tools/check-changelog.ps1`、`AGENTS.md`“合并纪律”、`CHANGELOGS.md` 一条“仓库管理”条目。
+  - 验证（临时 worktree `D:\Github\matcha-union-lab`，测完已删）：
+    - (a) 带 `merge=union` 重放这次合并（`3052792` + `6118b61`）：`Merge made by the 'ort' strategy.`，不再报冲突；`CHANGELOGS.md` 与手工结果 `561f636` 只差一处——`## 2026-11-28` 前少了一个空行。
+    - (b) 两边在同一新日期 `## 2026-12-10` 下各加一条：union 把相同的标题行对齐，结果是一个标题下 `- B entry`、`- A entry` 两条，正确。
+    - (c) 对方加了更新的日期 `## 2026-12-12`：结果顺序错（12-10 在 12-12 上面）且出现重复 `## 2026-12-10`、标题前缺空行；`check-changelog.ps1` 全部报出（exit 1）。这正是需要 AI review 的情形。
+    - 脚本对当前 `CHANGELOGS.md` 输出 `CHANGELOGS.md OK (16 date sections)`；对一份人造坏样本报出 6 个问题（缺空行、倒序、重复、3 个冲突标记）。
+    - `git check-attr merge -- CHANGELOGS.md README.md` → `CHANGELOGS.md: merge: union` / `README.md: merge: unspecified`。
+  - 走错的一步：测试 (b) 第一次用 `sed -i '4a\\n## …'`，Git Bash 的 sed 把 `\n` 写成了字面 `n`，结果作废；改用 `{ head -4; printf …; tail -n +5; } > t && mv t` 重做。
