@@ -111,6 +111,9 @@ pub struct FileInfo {
     pub modified_label: super::status_bar::ModifiedLabel,
     /// 磁盘变化检测的基准（载入 / 保存时的修改时间与大小，见 `disk_watch`）。
     pub disk: crate::disk_watch::Tracked,
+    /// 文件带只读属性（如 P4V 打印到临时目录的历史版本）。不阻止在 Matcha 里改动该侧，
+    /// 只在保存时询问是否清除（`readonly_save`）；阻止改动的是 `TextContent::read_only`（Disable editing）。
+    pub read_only_attr: bool,
 }
 pub struct TextCompareView {
     pub map: TextMap,
@@ -166,6 +169,8 @@ pub struct TextCompareView {
     options: crate::dialogs::options::OptionsDialog,
     formats: super::format_panel::FormatPanel,
     pending: Option<Pending>,
+    /// 等待确认「保存到只读属性文件」的一侧（见 `readonly_save`）。
+    readonly_save: Option<usize>,
     /// 等待回答的「File changed on disk, reload?」（`disk_watch::prompt` 绘制）。
     pub(crate) disk_prompt: Option<crate::disk_watch::DiskPrompt>,
     /// 比较完成时显示的状态栏消息（替代 "Comparison complete"，如磁盘变化重载的说明）。
@@ -287,6 +292,7 @@ impl TextCompareView {
             options: Default::default(),
             formats: Default::default(),
             pending: None,
+            readonly_save: None,
             disk_prompt: None,
             message_after_compare: None,
             file_dialog: None,
@@ -946,6 +952,9 @@ impl TextCompareView {
             self.files[s].disk.reset(Some(path));
         }
         self.files[s].metadata_dirty = false;
+        if !keep_source {
+            self.files[s].read_only_attr = crate::readonly_save::has_attribute(path);
+        }
         self.message = format!("Saved {}", path.display());
         if self.map.is_stale() {
             self.recompare();
@@ -955,6 +964,11 @@ impl TextCompareView {
     fn save(&mut self, s: usize, prefs: &Prefs) -> Result<bool, CoreError> {
         let target = self.files[s].target.clone();
         if let Some(path) = target.as_ref().or(self.files[s].path.as_ref()).cloned() {
+            // 目标文件带只读属性：先确认（弹框确认后清除属性再保存），此次视为未保存。
+            if crate::readonly_save::has_attribute(&path) {
+                self.readonly_save = Some(s);
+                return Ok(false);
+            }
             self.save_to(s, &path, prefs, target.is_some())?;
             Ok(true)
         } else {
@@ -2459,21 +2473,32 @@ impl TextCompareView {
                     // Flowing items (no fixed slots): long dates or sizes never overlap.
                     ui.add(egui::Label::new(self.files[s].modified_label.text()).extend());
                     ui.add(egui::Label::new(format!("{} bytes", self.files[s].byte_len)).extend());
-                    // 参考在信息栏标出只读文件（如 Perforce 未 checkout 的文件带只读属性）；
-                    // 点击打开文件属性，可取消只读以允许在 Matcha 中编辑/覆盖。
-                    if self.content(s).read_only
-                        && ui
-                            .add(
-                                egui::Label::new(egui::RichText::new("Read-only").underline())
-                                    .sense(egui::Sense::click()),
-                            )
-                            .on_hover_text(
-                                "This side is read-only (the file has the read-only attribute), \
-                                 so nothing can be copied or typed into it. \
-                                 Click to open File properties and clear Read-only.",
-                            )
-                            .clicked()
-                    {
+                    // 参考在信息栏标出只读文件（如 Perforce 未 checkout 的文件带只读属性）。
+                    // 只读属性不阻止改动（保存时确认清除）；Disable editing 才阻止，两者分开标注。
+                    // 点击打开文件属性。
+                    let badge = if self.content(s).read_only {
+                        Some((
+                            "Editing disabled",
+                            "Editing is disabled for this side, so nothing can be copied or \
+                             typed into it. Click to open File properties and turn it off.",
+                        ))
+                    } else if self.files[s].read_only_attr {
+                        Some((
+                            "Read-only",
+                            "The file has the read-only attribute. You can still copy or type \
+                             into this side; saving asks before clearing the attribute.",
+                        ))
+                    } else {
+                        None
+                    };
+                    if badge.is_some_and(|(label, tip)| {
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(label).underline())
+                                .sense(egui::Sense::click()),
+                        )
+                        .on_hover_text(tip)
+                        .clicked()
+                    }) {
                         self.active = s;
                         self.show_file_options = true;
                     }
@@ -2578,7 +2603,7 @@ impl TextCompareView {
                     .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
             }
         });
-        widgets::checkbox(ui, &mut self.content_mut(s).read_only, "Read-only");
+        widgets::checkbox(ui, &mut self.content_mut(s).read_only, "Disable editing");
         widgets::section(ui, "Encoding");
         for (label, encoding) in ENCODINGS {
             if widgets::list_row(ui, self.content(s).encoding == encoding, label).clicked() {
@@ -2793,6 +2818,46 @@ impl TextCompareView {
                     }
                 }
             }
+        }
+        // 保存到只读属性文件的确认最先：确认后清除属性并保存；若是从「保存后关闭/重载…」
+        // 走过来的，保存成功后继续原来的操作。
+        if let Some(s) = self.readonly_save {
+            let target = self.files[s].target.clone();
+            match target.or(self.files[s].path.clone()) {
+                None => self.readonly_save = None,
+                Some(path) => {
+                    match crate::readonly_save::confirm(ctx, "text-readonly-save", s, &path) {
+                        None => {}
+                        Some(false) => {
+                            self.readonly_save = None;
+                            self.pending = None;
+                        }
+                        Some(true) => {
+                            self.readonly_save = None;
+                            let saved = crate::readonly_save::clear_attribute(&path)
+                                .map_err(CoreError::from)
+                                .and_then(|()| self.save(s, prefs));
+                            match saved {
+                                Ok(true) => {
+                                    if let Some(pending) = self.pending.clone() {
+                                        if !self
+                                            .affected(&pending)
+                                            .into_iter()
+                                            .any(|s| self.side_dirty(s))
+                                        {
+                                            self.pending = None;
+                                            self.perform(pending);
+                                        }
+                                    }
+                                }
+                                Ok(false) => {}
+                                Err(e) => self.message = e.to_string(),
+                            }
+                        }
+                    }
+                }
+            }
+            return;
         }
         // 保存确认优先；没有时显示磁盘变化确认（「File changed on disk, reload?」）。
         if self.pending.is_none() {
@@ -3046,12 +3111,13 @@ pub(crate) fn editor_id(s: usize) -> egui::Id {
 fn load(path: &Path, registry: &FormatRegistry) -> Result<(TextContent, FileInfo), CoreError> {
     let start = Instant::now();
     let metadata = std::fs::metadata(path)?;
-    let mut content = TextContent::open(
+    let content = TextContent::open(
         path,
         registry.resolve(path, Some(FormatKind::Text)).cloned(),
         1252,
     )?;
-    content.read_only = metadata.permissions().readonly();
+    // 只读属性不再禁止编辑（Copy / 行号栏箭头 / 键入都可用），保存时再确认。
+    let read_only_attr = metadata.permissions().readonly();
     let load_time = start.elapsed();
     let modified_label = super::status_bar::ModifiedLabel::resolve(metadata.modified().ok());
     Ok((
@@ -3061,6 +3127,7 @@ fn load(path: &Path, registry: &FormatRegistry) -> Result<(TextContent, FileInfo
             byte_len: metadata.len() as usize,
             modified_label,
             load_time,
+            read_only_attr,
             disk: crate::disk_watch::Tracked {
                 loaded: Some(crate::disk_watch::DiskStamp {
                     modified: metadata.modified().ok(),

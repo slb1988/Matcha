@@ -176,6 +176,8 @@ pub struct HexCompareView {
     exit_confirm: Option<ExitConfirm>,
     /// Reload 脏确认。
     reload_confirm: bool,
+    /// 等待确认「保存到只读属性文件」的一侧（见 `readonly_save`）。
+    pub(crate) readonly_save: Option<usize>,
     /// 打开/另存对话框。
     pub file_dialog: Option<HexFileDialog>,
     /// 地址栏编辑态（每侧可编辑路径；对齐 text 视图 header）。
@@ -267,6 +269,7 @@ impl HexCompareView {
             action: None,
             exit_confirm: None,
             reload_confirm: false,
+            readonly_save: None,
             file_dialog: None,
             path_edits: [String::new(), String::new()],
             path_sources: [None, None],
@@ -1132,6 +1135,15 @@ impl HexCompareView {
 
     /// 单侧保存（H16）：成功后清除该侧脏标记。
     pub fn save_side(&mut self, side: usize) {
+        // 文件带只读属性：先弹框确认（确认后清除属性再保存）。
+        if self
+            .content(side)
+            .source()
+            .is_some_and(crate::readonly_save::has_attribute)
+        {
+            self.readonly_save.get_or_insert(side);
+            return;
+        }
         match self.content(side).save() {
             Ok(()) => {
                 self.dirty[side] = false;
@@ -1625,6 +1637,24 @@ impl HexCompareView {
 
     /// 退出/重载确认与打开/另存对话框。
     fn modal_dialogs(&mut self, ctx: &egui::Context) {
+        if let Some(side) = self.readonly_save {
+            let Some(path) = self.content(side).source().map(Path::to_path_buf) else {
+                self.readonly_save = None;
+                return;
+            };
+            match crate::readonly_save::confirm(ctx, "hex-readonly-save", side, &path) {
+                None => {}
+                Some(false) => self.readonly_save = None,
+                Some(true) => {
+                    self.readonly_save = None;
+                    match crate::readonly_save::clear_attribute(&path) {
+                        Ok(()) => self.save_side(side),
+                        Err(e) => self.message = e.to_string(),
+                    }
+                }
+            }
+            return;
+        }
         if self.exit_confirm.is_none() && !self.reload_confirm {
             crate::disk_watch::prompt(ctx, self);
         }

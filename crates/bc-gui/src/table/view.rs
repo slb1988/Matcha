@@ -104,7 +104,10 @@ pub struct FileInfo {
     pub target: Option<PathBuf>,
     pub byte_len: u64,
     pub load_time: Duration,
+    /// Disable editing（会话设置）：阻止该侧的一切改动。
     pub readonly: bool,
+    /// 文件带只读属性：不阻止改动，保存时确认清除（`readonly_save`）。
+    pub read_only_attr: bool,
     pub clipboard_dirty: bool,
     /// 磁盘变化检测的基准（见 `disk_watch`）。
     pub disk: crate::disk_watch::Tracked,
@@ -142,6 +145,8 @@ pub struct TableCompareView {
     pub(super) editor: Option<CellEditor>,
     pub(super) dialog: Option<PathDialog>,
     pub(super) pending: Option<Pending>,
+    /// 等待确认「保存到只读属性文件」的一侧。
+    pub(super) readonly_save: Option<usize>,
     pub(super) action: Option<TableAction>,
     pub(super) message: String,
     /// 「Difference not found.」面板（状态栏上方）。
@@ -213,6 +218,7 @@ impl TableCompareView {
             editor: None,
             dialog: None,
             pending: None,
+            readonly_save: None,
             action: None,
             message: String::new(),
             not_found: Default::default(),
@@ -260,7 +266,7 @@ impl TableCompareView {
                 return Err(CoreError::Invalid("Choose two files".into()));
             }
             view.files[side].path = Some((*path).into());
-            view.files[side].readonly = metadata.permissions().readonly();
+            view.files[side].read_only_attr = metadata.permissions().readonly();
             view.options[side] = super::formats::options(path, registry)?;
         }
         view.reload();

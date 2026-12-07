@@ -28,6 +28,7 @@ pub mod legend;
 pub mod log_panel;
 pub mod merge;
 pub mod perf;
+pub mod readonly_save;
 pub mod remote;
 pub mod sessions;
 pub mod settings;

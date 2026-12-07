@@ -1178,7 +1178,13 @@ impl TableCompareView {
             .clone()
             .or_else(|| self.files[s].path.clone())
         {
+            // 目标文件带只读属性：先确认（确认后清除属性再保存），此次视为未保存。
+            if crate::readonly_save::has_attribute(&path) {
+                self.readonly_save = Some(s);
+                return Ok(false);
+            }
             self.save_to(s, &path, prefs, false)?;
+            self.files[s].read_only_attr = crate::readonly_save::has_attribute(&path);
             Ok(true)
         } else {
             self.dialog = Some(PathDialog {
@@ -1304,9 +1310,7 @@ impl TableCompareView {
         self.files[s].path = Some(path.clone());
         self.files[s].target = None;
         self.files[s].clipboard_dirty = false;
-        self.files[s].readonly = std::fs::metadata(&path)
-            .map(|m| m.permissions().readonly())
-            .unwrap_or(false);
+        self.files[s].read_only_attr = crate::readonly_save::has_attribute(&path);
         self.files[s].byte_len = loaded.bytes[s];
         self.files[s].load_time = loaded.times[s];
         self.options[s] = options;
@@ -1514,6 +1518,7 @@ impl TableCompareView {
                         self.files[s].path = None;
                         self.files[s].target = None;
                         self.files[s].readonly = false;
+                        self.files[s].read_only_attr = false;
                         self.files[s].clipboard_dirty = true;
                         self.files[s].byte_len = byte_len;
                         self.files[s].load_time = std::time::Duration::ZERO;
@@ -1832,6 +1837,46 @@ impl TableCompareView {
                         ));
                     }
                 });
+        }
+        // 保存到只读属性文件的确认最先；从「保存后关闭/重载…」走过来时，保存成功后继续原操作。
+        if let Some(s) = self.readonly_save {
+            match self.files[s].target.clone().or(self.files[s].path.clone()) {
+                None => self.readonly_save = None,
+                Some(path) => {
+                    match crate::readonly_save::confirm(ctx, "table-readonly-save", s, &path) {
+                        None => {}
+                        Some(false) => {
+                            self.readonly_save = None;
+                            self.pending = None;
+                        }
+                        Some(true) => {
+                            self.readonly_save = None;
+                            let saved = crate::readonly_save::clear_attribute(&path)
+                                .map_err(CoreError::from)
+                                .and_then(|()| self.save(s, prefs));
+                            match saved {
+                                Ok(true) => {
+                                    let dirty = (0..2).any(|s| {
+                                        self.files[s].clipboard_dirty
+                                            || self
+                                                .pair
+                                                .as_ref()
+                                                .is_some_and(|p| p.history[s].is_dirty())
+                                    });
+                                    if !dirty {
+                                        if let Some(p) = self.pending.take() {
+                                            self.perform(p);
+                                        }
+                                    }
+                                }
+                                Ok(false) => {}
+                                Err(e) => self.message = e.to_string(),
+                            }
+                        }
+                    }
+                }
+            }
+            return;
         }
         if self.pending.is_none() {
             crate::disk_watch::prompt(ctx, self);

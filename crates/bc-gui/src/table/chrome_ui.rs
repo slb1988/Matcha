@@ -685,11 +685,18 @@ impl TableCompareView {
         };
         let dirty = self.pair.as_ref().is_some_and(|p| p.history[s].is_dirty())
             || self.files[s].clipboard_dirty;
-        let state = match (self.files[s].readonly, dirty) {
-            (true, true) => "Read-only · Modified",
-            (true, false) => "Read-only",
-            (false, true) => "Modified",
-            _ => "",
+        // Disable editing 与文件只读属性分开标注：前者阻止改动，后者只在保存时确认。
+        let lock = if self.files[s].readonly {
+            "Editing disabled"
+        } else if self.files[s].read_only_attr {
+            "Read-only"
+        } else {
+            ""
+        };
+        let state = match (lock, dirty) {
+            ("", true) => "Modified".to_string(),
+            (lock, true) => format!("{lock} · Modified"),
+            (lock, false) => lock.to_string(),
         };
         let labels = &self.labels[s];
         let bytes = format!("{} bytes", self.files[s].byte_len);
@@ -706,7 +713,7 @@ impl TableCompareView {
             (labels.encoding.as_str(), true),
             (labels.ending, false),
             (delimiter, false),
-            (state, false),
+            (state.as_str(), false),
         ] {
             if text.is_empty() {
                 continue;

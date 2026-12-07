@@ -685,3 +685,38 @@ fn os_drop_replaces_the_side_under_the_pointer_not_the_active_one() {
     assert_eq!(v.paths()[0], None);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn read_only_attribute_allows_copy_and_asks_before_saving() {
+    let left = temp_file("ro-left.csv", "id,name\n1,apple\n");
+    let right = temp_file("ro-right.csv", "id,name\n1,pear\n");
+    let mut p = std::fs::metadata(&right).unwrap().permissions();
+    p.set_readonly(true);
+    std::fs::set_permissions(&right, p).unwrap();
+    let mut v = open_files(&left, &right);
+    assert!(v.files[1].read_only_attr && !v.files[1].readonly);
+    // 差异单元格可覆盖到只读属性的一侧。
+    let row = v.pair.as_ref().unwrap().cache.diff_rows[0];
+    v.grid.active = 0;
+    v.grid.anchor = None;
+    v.grid.cursor = Cursor { row, column: 1 };
+    assert!(v.can_copy_cells());
+    v.copy(false);
+    ready(&mut v);
+    // 保存先确认，磁盘不变；Enter 确认后清除属性并写入。
+    let prefs = no_backup_prefs();
+    assert!(!v.save(1, &prefs).unwrap());
+    assert_eq!(v.readonly_save, Some(1));
+    assert!(std::fs::read_to_string(&right).unwrap().contains("pear"));
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut v, vec![]);
+    frame(&ctx, &mut v, vec![key(egui::Key::Enter, false)]);
+    assert_eq!(v.readonly_save, None);
+    assert!(std::fs::read_to_string(&right).unwrap().contains("apple"));
+    assert!(!crate::readonly_save::has_attribute(&right));
+    // Disable editing 仍然阻止。
+    v.files[1].readonly = true;
+    assert!(!v.can_copy_cells());
+    let _ = std::fs::remove_file(&left);
+    let _ = std::fs::remove_file(&right);
+}

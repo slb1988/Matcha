@@ -3353,3 +3353,48 @@ fn toolbar_copy_and_section_buttons_grey_out_when_they_would_do_nothing() {
     assert!(!enabled(&v, "Previous Difference Section"));
     assert!(enabled(&v, "Swap Sides"));
 }
+
+#[test]
+fn read_only_attribute_allows_copy_and_asks_before_saving() {
+    // P4V 历史版本对比：两侧临时文件都带只读属性，仍可把区块覆盖过去，保存时才确认。
+    let dir = std::env::temp_dir().join(format!("matcha-ro-text-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (left, right) = (dir.join("a#2.txt"), dir.join("a#3.txt"));
+    std::fs::write(&left, "a\nb\nc\n").unwrap();
+    std::fs::write(&right, "a\nB\nc\n").unwrap();
+    for path in [&left, &right] {
+        let mut p = std::fs::metadata(path).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(path, p).unwrap();
+    }
+    let ctx = egui::Context::default();
+    let mut v = TextCompareView::open(&left, &right).unwrap();
+    ready(&mut v);
+    assert!(v.files[1].read_only_attr && !v.content(1).read_only);
+    v.current_row = 1;
+    assert!(v.tool_enabled("Copy to Other"));
+    assert_eq!(v.gutter_arrow(0, 1, None).unwrap().disabled, None);
+    v.command("Copy to Other", &ctx, &Prefs::default());
+    ready(&mut v);
+    assert_eq!(v.map.right.to_bytes().unwrap(), b"a\nb\nc\n");
+    // 保存：先弹确认，磁盘不变。
+    let prefs = Prefs::default();
+    assert!(!v.save(1, &prefs).unwrap());
+    assert_eq!(v.readonly_save, Some(1));
+    assert_eq!(std::fs::read(&right).unwrap(), b"a\nB\nc\n");
+    // 确认（Enter = 主按钮「Clear Read-only and Save」）：清除属性并保存。
+    frame(&ctx, &mut v, vec![]);
+    frame(&ctx, &mut v, vec![key(egui::Key::Enter, false)]);
+    assert_eq!(v.readonly_save, None);
+    assert_eq!(std::fs::read(&right).unwrap(), b"a\nb\nc\n");
+    assert!(!crate::readonly_save::has_attribute(&right));
+    assert!(!v.files[1].read_only_attr);
+    // 用户勾选的 Disable editing 仍然阻止复制。
+    v.map.left.read_only = true;
+    v.active = 1;
+    assert!(!v.tool_enabled("Copy to Other"));
+    let mut p = std::fs::metadata(&left).unwrap().permissions();
+    p.set_readonly(false);
+    std::fs::set_permissions(&left, p).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

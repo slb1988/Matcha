@@ -64,9 +64,16 @@
   选区箭头（选区首行）+ 括号线，点击只把**选中的行**覆盖到对侧对齐行（无对齐行时插入到对应位置），之后清除选区。
   两种都是一次可撤销编辑；点箭头不移动光标、不开始拖选；悬停显示手形光标与提示。
   不能覆盖时箭头为**灰色**（同形状），点击不修改内容，状态栏与悬停提示说明原因：
-  目标侧只读——加载时读取文件只读属性（如 Perforce 未 checkout 的文件、p4 打印到临时目录的历史版本），
-  该侧信息栏显示下划线的 **Read-only**，点击打开 File properties 可取消只读；编辑后对齐尚未完成时
-  （差异着色暂缺）区块箭头暂不显示，选区箭头为灰色，对齐完成后恢复。
+  目标侧 **Disable editing**（Session Settings 或 File properties 勾选，信息栏显示下划线的 **Editing disabled**，
+  点击打开 File properties 可关掉）；编辑后对齐尚未完成时（差异着色暂缺）区块箭头暂不显示，选区箭头为灰色，对齐完成后恢复。
+- **只读属性文件**（如 Perforce 未 checkout 的文件、P4V 历史版本对比时 p4 打印到临时目录的 `#2` / `#3` 两侧）：
+  只读属性**不阻止**在 Matcha 里改动该侧——工具栏 Copy、行号栏箭头、键入都可用，信息栏显示下划线的 **Read-only**
+  （悬停说明）。保存（Save、Ctrl+S、关闭/重载前的保存）时先弹 **Save over a read-only file?**：
+  **Clear Read-only and Save** 清除文件只读属性后写入，**Cancel** 不保存（关闭/重载也一并取消）。
+  若是从「保存后关闭/重载」走来，确认保存成功后继续原操作。表格比较、十六进制比较相同。
+  代码：`crates/bc-gui/src/readonly_save.rs`（`has_attribute` / `clear_attribute` / `confirm`）；
+  文本 `FileInfo::read_only_attr`、`TextCompareView::save` / `dialogs`；
+  测试 `read_only_attribute_allows_copy_and_asks_before_saving`（文本、表格）、`saving_a_read_only_file_asks_then_clears_the_attribute`（Hex）。
 
 ## 代码地图
 

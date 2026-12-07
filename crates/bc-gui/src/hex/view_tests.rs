@@ -1472,3 +1472,33 @@ fn toolbar_copy_and_navigation_grey_out_when_they_would_do_nothing() {
     v.next_diff.wrap_around = true;
     assert!(enabled(&v, "nav.next"));
 }
+
+#[test]
+fn saving_a_read_only_file_asks_then_clears_the_attribute() {
+    let dir = std::env::temp_dir().join(format!("matcha-ro-hex-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (left, right) = (dir.join("l.bin"), dir.join("r.bin"));
+    std::fs::write(&left, [1u8, 2, 3, 4]).unwrap();
+    std::fs::write(&right, [1u8, 9, 3, 4]).unwrap();
+    let mut p = std::fs::metadata(&right).unwrap().permissions();
+    p.set_readonly(true);
+    std::fs::set_permissions(&right, p).unwrap();
+    let mut v = HexCompareView::open(&left, &right).unwrap();
+    ready(&mut v);
+    // 只读属性不阻止 Copy to Other Side。
+    v.selection[0] = Some(1..2);
+    v.toolbar_action("edit.copy-other");
+    assert_eq!(v.map.right.bytes(), &[1, 2, 3, 4]);
+    ready(&mut v);
+    // 保存先确认，磁盘不变；Enter 确认后清除属性并写入。
+    v.save_side(1);
+    assert_eq!(v.readonly_save, Some(1));
+    assert_eq!(std::fs::read(&right).unwrap(), [1, 9, 3, 4]);
+    let ctx = egui::Context::default();
+    frame(&ctx, &mut v);
+    key(&ctx, &mut v, egui::Key::Enter, egui::Modifiers::NONE);
+    assert_eq!(v.readonly_save, None);
+    assert_eq!(std::fs::read(&right).unwrap(), [1, 2, 3, 4]);
+    assert!(!crate::readonly_save::has_attribute(&right));
+    let _ = std::fs::remove_dir_all(&dir);
+}
