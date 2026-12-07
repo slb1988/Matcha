@@ -1433,12 +1433,36 @@ fn toolbar_copy_and_navigation_grey_out_when_they_would_do_nothing() {
             .unwrap()
             .enabled
     };
-    // 起点：没有选区可复制；向下有差异、向上没有。
-    assert!(!enabled(&v, "edit.copy"));
+    // 起点：没有选区可覆盖到对侧；向下有差异、向上没有。
+    assert!(!enabled(&v, "edit.copy-other"));
     assert!(enabled(&v, "nav.next"));
     assert!(!enabled(&v, "nav.prev"));
-    v.select_all(0);
-    assert!(enabled(&v, "edit.copy"));
+    // Copy 是 Copy to Other Side：选中后可用，点击把左侧字节覆盖到右侧（不是复制到剪贴板）。
+    v.selection[0] = Some(0x100..0x101);
+    assert!(enabled(&v, "edit.copy-other"));
+    let icon = |v: &HexCompareView| {
+        v.toolbar_items()
+            .into_iter()
+            .find(|i| i.action_id == "edit.copy-other")
+            .unwrap()
+            .icon
+    };
+    assert_eq!(icon(&v), crate::chrome::icons::Icon::ArrowRight);
+    let left = v.map.left.bytes()[0x100];
+    assert_ne!(v.map.right.bytes()[0x100], left);
+    v.toolbar_action("edit.copy-other");
+    assert_eq!(v.map.right.bytes()[0x100], left);
+    assert!(v.pending_copy_text.is_none());
+    ready(&mut v);
+    // 活动侧在右：箭头向左；目标侧只读时不可用。
+    v.active_side = 1;
+    v.selection[1] = Some(0x104..0x105);
+    assert_eq!(icon(&v), crate::chrome::icons::Icon::ArrowLeft);
+    v.map.left.set_read_only(true);
+    assert!(!enabled(&v, "edit.copy-other"));
+    v.map.left.set_read_only(false);
+    assert!(enabled(&v, "edit.copy-other"));
+    v.active_side = 0;
     // 走到最后一个差异：Next 变灰，Prev 可用；Wrap around 打开后 Next 可回绕。
     while v.difference_target(true).is_some() {
         v.next_difference(true);

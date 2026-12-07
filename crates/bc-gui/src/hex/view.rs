@@ -1182,9 +1182,13 @@ impl HexCompareView {
         };
         // 执行了也不会有效果的命令画成灰色空心、不响应点击。
         let enabled = |id: &str| match id {
-            "edit.copy" => self.selection[self.active_side]
-                .as_ref()
-                .is_some_and(|r| !r.is_empty()),
+            // Copy = Copy to Other Side（选中字节覆盖到对侧），不是复制到剪贴板。
+            "edit.copy-other" => {
+                self.selection[self.active_side]
+                    .as_ref()
+                    .is_some_and(|r| !r.is_empty())
+                    && self.content(1 - self.active_side).ensure_writable().is_ok()
+            }
             "nav.next" => self.difference_target(true).is_some(),
             "nav.prev" => self.difference_target(false).is_some(),
             _ => true,
@@ -1219,7 +1223,16 @@ impl HexCompareView {
             ),
             normal("Rules", "session.rules", Icon::Rules),
             normal("Format", "session.format", Icon::Format),
-            normal("Copy", "edit.copy", Icon::Copy),
+            // 箭头指向字节被复制去的一侧。
+            normal(
+                "Copy",
+                "edit.copy-other",
+                if self.active_side == 0 {
+                    Icon::ArrowRight
+                } else {
+                    Icon::ArrowLeft
+                },
+            ),
             normal("Next", "nav.next", Icon::Next),
             normal("Prev", "nav.prev", Icon::Prev),
             normal("Swap", "session.swap", Icon::Swap),
@@ -1240,10 +1253,9 @@ impl HexCompareView {
             }
             "nav.next" => self.next_difference(true),
             "nav.prev" => self.next_difference(false),
-            "edit.copy" => {
-                if let Some(bytes) = self.copy_selection(self.active_side) {
-                    let hex: String = bytes.iter().map(|b| format!("{b:02X} ")).collect();
-                    self.pending_copy_text = Some(hex);
+            "edit.copy-other" => {
+                if let Err(e) = self.copy_to_other_side() {
+                    self.message = e;
                 }
             }
             _ => self.message = format!("{action}: 未实现（后续任务组）"),

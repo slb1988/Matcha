@@ -4,7 +4,9 @@
 
 ## 2026-12-07
 
-- **工具栏 Copy / Next / Prev 图标重画，执行无效果时变灰**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Copy、Next/Prev Section（及合并视图的 Take Left/Right、Next/Prev Change）统一为琥珀色粗块箭头，16 px 下清晰可辨；Copy 的箭头指向内容被复制去的一侧。按钮执行了也不会有效果时画成灰色空心线框且不可点击——文本比较光标在相同行且无选区、目标侧只读或正在比较时 Copy 变灰，已在第一个/最后一个差异时 Prev/Next 变灰（开启 Wrap around 时不变灰）；表格、十六进制、文件夹、文本合并、表格合并视图按各自的命令条件同样处理。所有工具栏图标的禁用态由半透明彩色改为统一的灰色空心。十六进制比较的 Copy（复制到剪贴板）改用剪贴板图标。快捷键与菜单行为不变。
+- **工具栏 Copy / Next / Prev 图标重画，执行无效果时变灰**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Copy、Next/Prev Section（及合并视图的 Take Left/Right、Next/Prev Change）统一为琥珀色粗块箭头，16 px 下清晰可辨；Copy 的箭头指向内容被复制去的一侧。按钮执行了也不会有效果时画成灰色空心线框且不可点击——文本比较光标在相同行且无选区、目标侧只读或正在比较时 Copy 变灰，已在第一个/最后一个差异时 Prev/Next 变灰（开启 Wrap around 时不变灰）；表格、十六进制、文件夹、文本合并、表格合并视图按各自的命令条件同样处理。所有工具栏图标的禁用态由半透明彩色改为统一的灰色空心。快捷键与菜单行为不变。
+
+- **十六进制比较：工具栏 Copy 改为 Copy to Other Side**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：此前工具栏 Copy 把选中字节以十六进制文本复制到剪贴板，与其它视图（左右栏之间覆盖复制）不一致；现在与 Ctrl+R 相同，把选中字节覆盖到对侧的对齐区段（一次 Undo 可还原），箭头指向目标侧，未选中或目标侧只读时灰色。复制到剪贴板仍用 Edit › Copy（Ctrl+C）。
 
 ## 2026-11-26
 
