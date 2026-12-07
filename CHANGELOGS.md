@@ -273,8 +273,6 @@
 - **visual-parity 收口（仓库管理）**：按用户 11-15 的决定（现代设计系统、非经典 Windows 复刻）修订规格为“结构对齐参考、样式走设计系统”，
   tasks 23/23。
 
-## 2026-11-15
-
 - **OpenSpec 归档（仓库管理，无功能变化）**：table-merge 归档至 `openspec/changes/archive/2026-11-15-table-merge`，
   新建主 spec `table-merge-cli`、`table-merge-engine`、`table-merge-view`；text-merge 带 4 项未完成的验证任务（参考样本采集、
   P4V 人工端到端）归档至 `2026-11-15-text-merge`，新建主 spec `text-merge-cli`、`text-merge-engine`、`text-merge-view`、
@@ -290,23 +288,17 @@
   （`table-merge-basic`/`table-merge-conflict`）测试，tasks 全部勾完；text-merge / table-merge 的 spec 与已落地行为对齐
   （改动区段导航、按格式分派、模板写出、P4V 参数顺序）。
 
-## 2026-11-15
-
 - **OpenSpec 归档（仓库管理，无功能变化）**：已完成的 5 个 change（text-compare-core、
   folder-compare-sync、table-compare-xlsx、text-patch-reports、hex-compare）归档至
   `openspec/changes/archive/2026-11-15-*`，22 个 capability 主 spec 建立于 `openspec/specs/`。
   剩余活跃 change：table-merge（17/25）、text-merge（30/34）、visual-parity（15/23），
   后续事项见 `docs/worker-reports/openspec-remaining-handoff.md`。
 
-## 2026-11-15
-
 - **路径栏失焦/切换路径后保住水平滚动位置**：此前单行路径框一失焦就跳回开头（egui 内部把
   滚动偏移归零），长路径移到末尾看了文件名、一点别处或切换路径就再也看不见。现在持焦时的
   可视位置被记下，失焦与切换路径（新路径更短则钳到末尾）都按原位置显示；选区与光标不保留，
   点击重新聚焦的当帧回到开头并恢复正常的落点映射与光标跟随。文本/表格/Hex/文件夹视图的
   路径栏与合并视图标题条只读路径框统一生效。
-
-## 2026-11-15
 
 - **界面风格统一（组件库重构）**：此前工具栏下拉（Sessions / Format / Show Differences …）是一摞
   egui 按钮、各类浮窗是 egui 默认灰标题栏，与整体设计不搭。现在：
