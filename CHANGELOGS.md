@@ -10,6 +10,10 @@
 
 - **十六进制比较：工具栏 Copy 改为 Copy to Other Side**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：此前工具栏 Copy 把选中字节以十六进制文本复制到剪贴板，与其它视图（左右栏之间覆盖复制）不一致；现在与 Ctrl+R 相同，把选中字节覆盖到对侧的对齐区段（一次 Undo 可还原），箭头指向目标侧，未选中或目标侧只读时灰色。复制到剪贴板仍用 Edit › Copy（Ctrl+C）。
 
+## 2026-11-28
+
+- [项目首页](README.md)明确列出 Windows 和 macOS 支持，分别说明源码编译、发行版位置和命令行用法，并补上 Mac 版 `Matcha.app` 的安装步骤。
+
 ## 2026-11-26
 
 - **文本比较与文本合并：View › Word Wrap 自动折行**（[`docs/features/text-word-wrap.md`](docs/features/text-word-wrap.md)）：长行按窗格宽度折行显示，不再需要横向滚动。左右（合并为四个）窗格宽度不同时各按自己的宽度折行，同一对齐行在各窗格等高（取折出视觉行最多的那个），对齐与同步滚动不变；优先在空白处折、超长单词硬折、中文按实际字宽折。行号、书签、复制箭头只画在首个视觉行，行尾标记画在末尾；点击、拖选可落在任一视觉行；↑/↓、Home/End 仍按逻辑行移动，光标或查找命中在长行中部时自动滚到它所在的视觉行；拖动分隔线、调窗口、切换布局时视口顶端行不跳。开关按标签页、默认关闭、不写入会话；单行最多显示 10000 个视觉行，超出时末尾提示剩余字符数。两侧各 100 MB 时开启 / 调整宽度约 0.15 s。另修复：在文本比较中单击后的第一次方向键可能被 egui 当作焦点切换。
@@ -43,6 +47,10 @@
 - **Options › Next Difference 页可用**：此前灰色不可点。新增两个开关并写入 `settings.txt`：**Wrap around to first difference**（默认关；开启后越过最后一个差异回到第一个，向上同理）与 **Show message panel**（默认开；关闭后找不到差异时不弹面板也不响）。各视图何时生效见同日其他条目。
 
 - **文本比较：导航找不到差异时弹出消息面板并提示音**（[`docs/features/text-compare.md`](docs/features/text-compare.md)）：Next / Previous Difference、Next / Previous Difference Section、First / Last Difference 没有可去的差异时，底部状态栏上方弹出浅黄色 **Difference not found.** 面板并播放系统提示音；此前只写入不可见的内部消息，看起来像按键没反应。下一次按键或鼠标按下即关闭。遵循 Options › Next Difference 的两个开关（含从文件夹比较打开的内嵌文本窗口）：开启 Wrap around 时越过末端回到另一端的差异，关闭 Show message panel 时静默。
+
+## 2026-11-20
+
+- **表格比较**（[`docs/features/table-compare.md`](docs/features/table-compare.md)）：没有手动对齐且两侧键序列已逐行匹配时，智能对齐不再为相似度匹配生成整表行文本。非键单元格的差异仍完整比较；CSV 按需加载仍默认关闭。
 
 ## 2026-11-19
 
