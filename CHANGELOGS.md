@@ -4,6 +4,8 @@
 
 ## 2026-12-07
 
+- **仓库管理（无功能变化）**：`CHANGELOGS.md` 合并冲突改为自动处理——`.gitattributes` 设 `merge=union`，两边新增的条目都保留；合并后用新增的 `tools/check-changelog.ps1` 检查残留冲突标记、重复日期标题、日期倒序和标题前空行，有问题再人工 / AI 整理（规则写入 `AGENTS.md` 合并纪律）。同时把原有 5 个重复的 `## 2026-11-15` 标题合并为一段。
+
 - **只读属性文件可直接覆盖复制，保存时再确认**（[`docs/features/text-compare.md`](docs/features/text-compare.md)）：P4V 历史版本对比（`#2` vs `#3`）时 p4 把两侧临时文件写成只读，此前 Matcha 据此禁止改动该侧，工具栏 Copy 与行号栏箭头一直是灰色。现在文件只读属性不再阻止改动（文本、表格、十六进制比较）：Copy、箭头与键入都可用，信息栏仍标出 **Read-only**；保存时弹出 **Save over a read-only file?**，确认后清除只读属性并写入，取消则不保存。会话设置 / File properties 里的 **Disable editing**（信息栏显示 **Editing disabled**）仍阻止一切改动；File properties 的 "Read-only" 勾选改名为 "Disable editing"。
 
 - **工具栏 Copy / Next / Prev 图标重画，执行无效果时变灰**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Copy、Next/Prev Section（及合并视图的 Take Left/Right、Next/Prev Change）统一为琥珀色粗块箭头，16 px 下清晰可辨；Copy 的箭头指向内容被复制去的一侧。按钮执行了也不会有效果时画成灰色空心线框且不可点击——文本比较光标在相同行且无选区、目标侧只读或正在比较时 Copy 变灰，已在第一个/最后一个差异时 Prev/Next 变灰（开启 Wrap around 时不变灰）；表格、十六进制、文件夹、文本合并、表格合并视图按各自的命令条件同样处理。所有工具栏图标的禁用态由半透明彩色改为统一的灰色空心。快捷键与菜单行为不变。

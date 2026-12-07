@@ -1,0 +1,4 @@
+# CHANGELOGS.md: both sides usually prepend a dated section; keep both
+# instead of reporting a conflict. Review afterwards with
+# tools/check-changelog.ps1 (see AGENTS.md, merge rules).
+CHANGELOGS.md merge=union

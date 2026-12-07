@@ -15,6 +15,12 @@ Rust workspace：Matcha（Beyond Compare 风格比较工具）。主程序为 `a
 - 自动提交**只到本地 commit**；`git push` 仍需用户明确要求或确认。
 - 构建或测试失败时不提交，先修复。
 
+## 合并纪律
+
+- **`CHANGELOGS.md` 冲突先自动处理**：`.gitattributes` 把它设为 `merge=union`，两边追加的条目都保留，git 不再报冲突（merge / pull / rebase / cherry-pick 都生效），合并会直接自动提交。
+- **每次合并后必须 review `CHANGELOGS.md`**（不论有没有冲突）：运行 `powershell -ExecutionPolicy Bypass -File tools/check-changelog.ps1`（查残留冲突标记、重复日期标题、日期未按倒序、标题前缺空行），再看 `git diff ORIG_HEAD -- CHANGELOGS.md` 确认条目没被拼坏。有问题就整理：同日期并成一段、新日期在上、条目内容不改；合并提交未推送时用 `git commit --amend` 并入，已推送则单独提交 `docs(changelog): …`。
+- 其他文件的冲突照常手工解决：先看两边改动意图，解完编译 + 相关测试通过再提交合并。
+
 ## 文档纪律
 
 - **每次变动更新 `CHANGELOGS.md`**（仓库根目录，最新在最上）。
