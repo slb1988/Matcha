@@ -804,26 +804,7 @@ impl HexCompareView {
     /// Next/Previous Difference Bytes（Ctrl+N / Ctrl+P）。越过末端：Wrap around 开启时
     /// 从另一端的差异块继续，否则弹出「Difference not found.」面板（见 `NotFoundPanel`）。
     pub fn next_difference(&mut self, forward: bool) {
-        let side = self.active_side;
-        let anchored = self
-            .nav_anchor
-            .filter(|(_, cursor)| *cursor == self.cursor)
-            .map(|(row, _)| row);
-        let Some(row) = anchored.or_else(|| self.align_row_of(side, self.cursor[side])) else {
-            // 两侧皆空：没有可去的差异。
-            self.not_found.not_found(self.next_diff);
-            return;
-        };
-        let found = if forward {
-            self.summary.next_difference(row)
-        } else {
-            self.summary.prev_difference(row)
-        };
-        // Wrap around：越过末端回到第一个（向上：最后一个）差异块的首行。
-        let starts = &self.summary.block_starts;
-        let edge = if forward { starts.first() } else { starts.last() };
-        let target = found.or_else(|| edge.copied().filter(|_| self.next_diff.wrap_around));
-        match target {
+        match self.difference_target(forward) {
             Some(row) => {
                 // 块首行在任一侧可能为孤儿：两侧各自落到本行字节（无则保持）。
                 let row_ref = self.map.align.row(row).unwrap();
@@ -838,6 +819,30 @@ impl HexCompareView {
             }
             None => self.not_found.not_found(self.next_diff),
         }
+    }
+
+    /// Next/Previous Difference 的目标对齐行；工具栏 Next/Prev 的可用状态与命令共用。
+    pub(crate) fn difference_target(&self, forward: bool) -> Option<usize> {
+        let side = self.active_side;
+        let anchored = self
+            .nav_anchor
+            .filter(|(_, cursor)| *cursor == self.cursor)
+            .map(|(row, _)| row);
+        // 两侧皆空：没有可去的差异。
+        let row = anchored.or_else(|| self.align_row_of(side, self.cursor[side]))?;
+        let found = if forward {
+            self.summary.next_difference(row)
+        } else {
+            self.summary.prev_difference(row)
+        };
+        // Wrap around：越过末端回到第一个（向上：最后一个）差异块的首行。
+        let starts = &self.summary.block_starts;
+        let edge = if forward {
+            starts.first()
+        } else {
+            starts.last()
+        };
+        found.or_else(|| edge.copied().filter(|_| self.next_diff.wrap_around))
     }
 
     /// Go To 对话框确认（H26）：十进制/十六进制地址、选侧、跨侧同步。
@@ -1175,11 +1180,20 @@ impl HexCompareView {
             icon,
             group: Some("filter".into()),
         };
+        // 执行了也不会有效果的命令画成灰色空心、不响应点击。
+        let enabled = |id: &str| match id {
+            "edit.copy" => self.selection[self.active_side]
+                .as_ref()
+                .is_some_and(|r| !r.is_empty()),
+            "nav.next" => self.difference_target(true).is_some(),
+            "nav.prev" => self.difference_target(false).is_some(),
+            _ => true,
+        };
         let normal = |label: &str, id: &str, icon: Icon| ToolItem {
             label: label.into(),
             action_id: id.into(),
             kind: ToolItemKind::Normal,
-            enabled: true,
+            enabled: enabled(id),
             selected: false,
             icon,
             group: None,

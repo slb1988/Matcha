@@ -3311,3 +3311,45 @@ fn word_wrap_with_real_fonts_keeps_cjk_inside_the_panes() {
     }
     TEXT_SPLIT_X.reset();
 }
+
+#[test]
+fn toolbar_copy_and_section_buttons_grey_out_when_they_would_do_nothing() {
+    // 行 0 相同，行 1 差异，行 2 相同，行 3 差异，行 4 相同。
+    let mut v = view("a\nb\nc\nd\ne\n", "a\nB\nc\nD\ne\n");
+    let enabled = |v: &TextCompareView, id| v.tool_enabled(id);
+    // 光标在首个相同行：Copy 无效果；向下有差异、向上没有。
+    v.current_row = 0;
+    assert!(!enabled(&v, "Copy to Other"));
+    assert!(enabled(&v, "Next Difference Section"));
+    assert!(!enabled(&v, "Previous Difference Section"));
+    // 差异区块内：Copy 可用。
+    v.current_row = 1;
+    assert!(enabled(&v, "Copy to Other"));
+    // 最后一个差异区块：Next 无目标，Wrap around 打开后可回绕。
+    v.current_row = 3;
+    assert!(!enabled(&v, "Next Difference Section"));
+    assert!(enabled(&v, "Previous Difference Section"));
+    v.next_diff.wrap_around = true;
+    assert!(enabled(&v, "Next Difference Section"));
+    v.next_diff.wrap_around = false;
+    // 相同行上有选区：选中的行会被覆盖过去，Copy 可用。
+    v.current_row = 0;
+    select_lines(&mut v, 0, 0..1);
+    assert!(enabled(&v, "Copy to Other"));
+    v.editors[0].anchor = None;
+    // 目标侧只读：差异区块里也不可用；活动侧换到右边后目标变为可写的左侧。
+    v.current_row = 1;
+    v.map.right.read_only = true;
+    assert!(!enabled(&v, "Copy to Other"));
+    v.active = 1;
+    assert!(enabled(&v, "Copy to Other"));
+    v.active = 0;
+    v.map.right.read_only = false;
+    // 编辑后对齐过期：三者都不可用。
+    v.map.left.replace_line(4, b"e edited").unwrap();
+    assert!(v.map.is_stale());
+    assert!(!enabled(&v, "Copy to Other"));
+    assert!(!enabled(&v, "Next Difference Section"));
+    assert!(!enabled(&v, "Previous Difference Section"));
+    assert!(enabled(&v, "Swap Sides"));
+}

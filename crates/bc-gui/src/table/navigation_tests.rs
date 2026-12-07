@@ -446,3 +446,44 @@ fn opening_identical_tables_stays_on_the_origin_and_a_moved_cursor_is_kept() {
     ready(&mut v);
     assert_eq!(v.grid.cursor, Cursor { row: 1, column: 0 });
 }
+
+#[test]
+fn toolbar_copy_and_row_navigation_grey_out_when_they_would_do_nothing() {
+    let mut v = nav_view();
+    let diff_rows = v.pair.as_ref().unwrap().cache.diff_rows.clone();
+    let same = (0..v.pair.as_ref().unwrap().map.row_count())
+        .find(|r| !diff_rows.contains(r))
+        .unwrap();
+    // 起点（相同行 0）：单元格相同，Copy 无效果；Prev 无目标。
+    v.grid.cursor = Cursor {
+        row: same,
+        column: 0,
+    };
+    v.grid.anchor = None;
+    assert_eq!(same, 0);
+    assert!(!v.can_copy_cells());
+    assert!(v.can_navigate_rows(true));
+    assert!(!v.can_navigate_rows(false));
+    // 差异行上整行选中：Copy 可用。
+    let first = diff_rows[0];
+    v.grid.anchor = Some(Cursor {
+        row: first,
+        column: 0,
+    });
+    v.grid.cursor = Cursor {
+        row: first,
+        column: 2,
+    };
+    assert!(v.can_copy_cells());
+    // 目标侧只读：不可用。
+    v.files[1].readonly = true;
+    assert!(!v.can_copy_cells());
+    v.files[1].readonly = false;
+    // 最后一个差异行：Next 无目标，Wrap around 后可回绕；Prev 可用。
+    v.grid.anchor = None;
+    v.grid.cursor.row = *diff_rows.last().unwrap();
+    assert!(!v.can_navigate_rows(true));
+    assert!(v.can_navigate_rows(false));
+    v.next_diff.wrap_around = true;
+    assert!(v.can_navigate_rows(true));
+}

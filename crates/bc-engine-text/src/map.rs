@@ -309,9 +309,11 @@ impl TextMap {
             min
         };
         let after = row.section.map_or(from, |i| data.sections[i].rows.end - 1);
-        data.sections
+        // 区块按起始行有序：二分定位起点（工具栏每帧都要算一次可用状态）。
+        let first = data.sections.partition_point(|s| s.rows.start <= after);
+        data.sections[first..]
             .iter()
-            .find(|s| s.rows.start > after && s.importance >= min)
+            .find(|s| s.importance >= min)
             .map(|s| s.rows.start)
     }
     pub fn prev_difference(&self, from: usize, min: Importance) -> Option<usize> {
@@ -323,10 +325,11 @@ impl TextMap {
             min
         };
         let before = row.section.map_or(from, |i| data.sections[i].rows.start);
-        data.sections
+        let end = data.sections.partition_point(|s| s.rows.start < before);
+        data.sections[..end]
             .iter()
             .rev()
-            .find(|s| s.rows.start < before && s.importance >= min)
+            .find(|s| s.importance >= min)
             .map(|s| s.rows.start)
     }
     pub fn statistics(&self) -> DifferenceCounts {

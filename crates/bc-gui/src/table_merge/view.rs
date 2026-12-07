@@ -899,7 +899,13 @@ impl TableMergeView {
         }
         let has_rows = self.sheet().row_count() > 0;
         let on_section = self.model.section_at(self.selected.0).is_some();
-        let changes = self.model.has_changes();
+        // 本 sheet 之后/之前还有改动区段、其它 sheet 还有改动或可回绕时才可用（与命令同口径）。
+        let can_go = |forward: bool| {
+            self.model.next_change(self.selected.0, forward).is_some()
+                || self.model.next_change_sheet(forward).is_some()
+                || (self.next_diff.wrap_around && self.model.edge_change_sheet(forward).is_some())
+        };
+        let (next, prev) = (can_go(true), can_go(false));
         let items: Vec<ToolItem> = [
             (Icon::Home, "Home", "Home", "home", true),
             (Icon::Save, "Save", "Save Output", "file", true),
@@ -918,14 +924,14 @@ impl TableMergeView {
                 "Next Change",
                 "Next Change Section",
                 "nav",
-                changes,
+                next,
             ),
             (
                 Icon::Prev,
                 "Prev Change",
                 "Previous Change Section",
                 "nav",
-                changes,
+                prev,
             ),
         ]
         .into_iter()

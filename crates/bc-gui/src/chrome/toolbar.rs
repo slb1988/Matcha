@@ -204,11 +204,8 @@ fn show_impl(ui: &mut egui::Ui, items: &[ToolItem], wrap: bool) -> ToolbarRespon
             let x = rect.center().x - arrow_width / 2.0;
             let icon =
                 Rect::from_center_size(egui::pos2(x, rect.top() + 15.0), egui::vec2(16.0, 16.0));
-            let mut painter = ui.painter().clone();
-            if !item.enabled {
-                painter.set_opacity(0.35);
-            }
-            icons::paint(&painter, icon, item.icon);
+            // 禁用不是半透明的彩色图标，而是灰色空心线框（见 `icons::paint_state`）。
+            icons::paint_state(ui.painter(), icon, item.icon, item.enabled);
             ui.painter().galley(
                 egui::pos2(x - galley.size().x / 2.0, rect.top() + 26.0),
                 galley,

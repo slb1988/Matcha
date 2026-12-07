@@ -4654,13 +4654,21 @@ impl DirCompareView {
                 true,
                 false,
             ),
+            // Copy 的箭头指向文件被复制去的一侧（只选了右侧条目时向左；混选时由范围对话框定方向）；
+            // 没有选中条目时灰色空心、不响应点击。
             mk(
-                Icon::Copy,
+                if !self.selection.items.is_empty()
+                    && self.selection.items.iter().all(|(_, side)| *side == 1)
+                {
+                    Icon::ArrowLeft
+                } else {
+                    Icon::ArrowRight
+                },
                 "Copy",
                 "Copy to Side",
                 Kind::Normal,
                 "copy",
-                true,
+                !self.selection.items.is_empty(),
                 false,
             ),
             mk(

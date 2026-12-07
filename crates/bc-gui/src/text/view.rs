@@ -642,30 +642,50 @@ impl TextCompareView {
             self.message = "Wait for comparison before navigating differences".into();
             return;
         }
-        let edge_target = |v: &Self| {
-            if next {
-                v.first_difference()
-            } else {
-                v.last_difference()
-            }
-        };
-        let target = if edge {
-            edge_target(self)
-        } else {
-            let found = if next {
-                self.map
-                    .next_difference(self.current_row, Importance::Unimportant)
-            } else {
-                self.map
-                    .prev_difference(self.current_row, Importance::Unimportant)
-            };
-            // Wrap around：越过末端从另一端再找（与 First/Last Difference 同口径）。
-            found.or_else(|| self.next_diff.wrap_around.then(|| edge_target(self)).flatten())
-        };
-        match target {
+        match self.nav_target(next, edge) {
             Some(row) => self.goto_row(row),
             None => self.not_found.not_found(self.next_diff),
         }
+    }
+    /// Next/Previous（`edge` 为 First/Last）Difference 的目标行；对齐过期或无处可去时为 `None`。
+    /// 工具栏 Next/Prev Section 的可用状态与命令共用这一判定。
+    pub(crate) fn nav_target(&self, next: bool, edge: bool) -> Option<usize> {
+        if self.map.is_stale() {
+            return None;
+        }
+        let edge_target = || {
+            if next {
+                self.first_difference()
+            } else {
+                self.last_difference()
+            }
+        };
+        if edge {
+            return edge_target();
+        }
+        let found = if next {
+            self.map
+                .next_difference(self.current_row, Importance::Unimportant)
+        } else {
+            self.map
+                .prev_difference(self.current_row, Importance::Unimportant)
+        };
+        // Wrap around：越过末端从另一端再找（与 First/Last Difference 同口径）。
+        found.or_else(|| self.next_diff.wrap_around.then(edge_target).flatten())
+    }
+    /// 工具栏 Copy（Copy to Other）是否会产生效果：比较已完成、目标侧可写，且活动侧有选区
+    /// 或光标落在差异区块里（相同区块整块覆盖不改变任何内容）。
+    pub(crate) fn can_copy_to_other(&self) -> bool {
+        let source = self.active;
+        if self.map.is_stale() || self.content(1 - source).read_only {
+            return false;
+        }
+        self.editors[source].selection().is_some()
+            || self
+                .row(self.current_row)
+                .section
+                .and_then(|i| self.sections.get(i))
+                .is_some_and(|section| section.importance != Importance::Same)
     }
     pub(crate) fn goto_row(&mut self, row: usize) {
         self.current_row = row;
@@ -1696,7 +1716,18 @@ impl TextCompareView {
                 Kind::Split,
                 "rules",
             ),
-            (Icon::Copy, "Copy", "Copy to Other", Kind::Normal, "copy"),
+            // Copy 的箭头指向内容被复制去的一侧。
+            (
+                if self.active == 0 {
+                    Icon::ArrowRight
+                } else {
+                    Icon::ArrowLeft
+                },
+                "Copy",
+                "Copy to Other",
+                Kind::Normal,
+                "copy",
+            ),
             (
                 Icon::Next,
                 "Next Section",
@@ -1725,7 +1756,7 @@ impl TextCompareView {
             label: label.into(),
             action_id: id.into(),
             kind,
-            enabled: true,
+            enabled: self.tool_enabled(id),
             selected: self.checked(id).unwrap_or(false),
             icon,
             group: Some(group.into()),
@@ -1894,6 +1925,15 @@ impl TextCompareView {
                         }
                     }
                 });
+        }
+    }
+    /// 工具栏按钮是否可用：执行了也不会有效果的命令画成灰色空心并且不响应点击。
+    pub(crate) fn tool_enabled(&self, id: &str) -> bool {
+        match id {
+            "Copy to Other" => self.can_copy_to_other(),
+            "Next Difference Section" => self.nav_target(true, false).is_some(),
+            "Previous Difference Section" => self.nav_target(false, false).is_some(),
+            _ => true,
         }
     }
     fn checked(&self, id: &str) -> Option<bool> {

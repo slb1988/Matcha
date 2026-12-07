@@ -506,8 +506,13 @@ impl TableCompareView {
                 false,
             ),
             (Icon::Format, "Format", "Format", Kind::Split, "3", false),
+            // Copy 的箭头指向单元格被复制去的一侧。
             (
-                Icon::Copy,
+                if self.grid.active == 0 {
+                    Icon::ArrowRight
+                } else {
+                    Icon::ArrowLeft
+                },
                 "Copy",
                 "Copy Cell to Right",
                 Kind::Normal,
@@ -545,7 +550,13 @@ impl TableCompareView {
             label: label.into(),
             action_id: id.into(),
             kind,
-            enabled: true,
+            // 执行了也不会有效果的命令画成灰色空心、不响应点击。
+            enabled: match id {
+                "Copy Cell to Right" => self.can_copy_cells(),
+                "Next Difference Row" => self.can_navigate_rows(true),
+                "Previous Difference Row" => self.can_navigate_rows(false),
+                _ => true,
+            },
             selected,
             icon,
             group: Some(group.into()),

@@ -43,6 +43,19 @@
   菜单按钮、右键菜单）= `chrome::popup` 共享菜单（勾选/单选标记当前值，点外部/Esc 关闭，
   再点属主按钮收起）。工具栏下拉贴在按钮正下方（`toolbar::dropdown_menu`）。
   路径栏的历史图标与内嵌箭头打开同一个历史菜单。仅 DragValue/Slider/多行 TextEdit/ScrollArea 保留 egui 原生。
+- **工具栏按钮的可用 / 不可用两态**：执行了也不会有效果的按钮画成**灰色空心线框**（线条与深色填充变灰、
+  浅色填充变纸面色，`icons::paint_state`）且不响应悬停与点击；可用时为彩色。Copy / Take Left·Right /
+  Next·Prev 统一为**琥珀色粗块箭头**（实心 + 深琥珀描边）；Copy 的箭头指向内容被复制去的一侧
+  （活动窗格在左→指右，在右→指左）。快捷键与菜单不受影响，导航到头时仍弹出 "Difference not found." 面板。
+  各视图的判定（与对应命令同一份目标计算）：
+  - 文本比较：Copy = 比较完成 + 目标侧可写 + 活动侧有选区或光标在差异区块；Next / Prev Section =
+    有下一个 / 上一个差异区块（Wrap around 开启时有任一差异即可）；比较中三者都不可用。
+  - 表格比较：Copy = 就绪 + 目标侧可写 + 选区内至少一个不同单元格（大选区只抽查前 4096 个差异行）；
+    Next / Prev Diff = 有下一 / 上一差异行（或可回绕）。
+  - 十六进制比较：Copy（复制选中字节到剪贴板，剪贴板图标）= 活动侧有选区；Next / Prev = 有目标差异块（或可回绕）。
+  - 文件夹比较：Copy = 有选中条目；只选了右侧条目时箭头向左，混选时方向由范围对话框决定。
+  - 文本合并 / 表格合并：Next / Prev Change = 有下一 / 上一改动区段（表格合并含其它 sheet，或可回绕）。
+  测试：`chrome::icons` 的 `disabled_icons_are_grey_outlines_on_paper`，各视图的 `toolbar_*_grey_out_*`。
 - **右键菜单**（visual-parity 6.2）：文本窗格、表格网格、文件夹树三处的右键菜单按参考菜单
   （`docs/visual-parity/supplemental/*-context.tree.json`）排列条目、顺序与分隔线；已实现的条目复用菜单栏同名命令
   与启用规则，未实现的禁用；右键点在选区外先选中所点项（表格：格；文件夹：该行所点一侧）。同步视图的行保留短菜单。
@@ -88,6 +101,7 @@
 | `crates/bc-gui/src/chrome/modal.rs`、`chrome/controls.rs` | 现代确认弹框；主/次/危险按钮与标签 chip |
 | `crates/bc-gui/src/chrome/widgets.rs`、`chrome/window.rs` | 流式布局控件（Button/Checkbox/Radio/ListRow/Combo/text_field/menu_button/dialog_buttons）；浮动窗口 |
 | `crates/bc-gui/src/chrome/popup.rs`、`chrome/toolbar.rs` | 共享弹出菜单与打开状态（`menu`/`menu_below`/`context_menu`、`item::*`）；工具栏下拉 `dropdown_menu` |
+| `crates/bc-gui/src/chrome/icons.rs` | 矢量图标（`paint`）与禁用态灰色空心（`paint_state`）；块箭头 `block_arrow` |
 | `crates/bc-instance`、`crates/bc-shell` | 单实例交接、Explorer 菜单 |
 | `tools/icon/gen_icon.py` → `assets/icon/` | 应用图标生成（`python -I tools/icon/gen_icon.py`）：`matcha.ico`、`matcha-256.png`、`matcha-1024.png` |
 | `apps/bcompare/build.rs`、`apps/bcomp/build.rs`、`*/matcha.rc` | `embed-resource` 把 `matcha.ico` 编进 Windows exe（需 Windows SDK `rc.exe`；其他平台空操作） |

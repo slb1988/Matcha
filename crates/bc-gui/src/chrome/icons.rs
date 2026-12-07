@@ -145,6 +145,96 @@ const RED: Color32 = Color32::from_rgb(190, 45, 45);
 const YELLOW: Color32 = Color32::from_rgb(240, 196, 70);
 const GREY: Color32 = Color32::from_rgb(105, 105, 105);
 const DARK: Color32 = Color32::from_rgb(45, 45, 45);
+/// 块箭头（Copy / Take / Next / Prev）：琥珀实心 + 同色系深描边。
+const AMBER: Color32 = Color32::from_rgb(242, 194, 64);
+const AMBER_EDGE: Color32 = Color32::from_rgb(168, 118, 18);
+/// 禁用态：线条与深色填充 → 灰墨；浅色填充 → 近底色的纸面（空心效果）。
+const DISABLED_INK: Color32 = Color32::from_rgb(0xA9, 0xAF, 0xB7);
+const DISABLED_PAPER: Color32 = Color32::from_rgb(0xF7, 0xF8, 0xF9);
+
+/// Paint `icon` in its enabled or disabled form. Disabled icons are not
+/// faded copies of the colored glyph: every line and dark fill turns into one
+/// grey ink and every light fill into paper, so an unavailable command reads as
+/// a hollow grey outline (e.g. the amber Copy arrow becomes a grey ▷).
+pub fn paint_state(painter: &Painter, rect: Rect, icon: Icon, enabled: bool) {
+    if enabled {
+        return paint(painter, rect, icon);
+    }
+    let layer = painter.layer_id();
+    let ctx = painter.ctx();
+    let start = ctx.graphics_mut(|g| g.entry(layer).next_idx());
+    paint(painter, rect, icon);
+    ctx.graphics_mut(|g| {
+        let list = g.entry(layer);
+        for i in start.0..list.next_idx().0 {
+            list.mutate_shape(egui::layers::ShapeIdx(i), |s| disable_shape(&mut s.shape));
+        }
+    });
+}
+
+fn disabled_fill(color: Color32) -> Color32 {
+    if color.a() == 0 {
+        return color;
+    }
+    let [r, g, b, _] = color.to_array();
+    let luma = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0;
+    if luma >= 0.65 {
+        DISABLED_PAPER
+    } else {
+        DISABLED_INK
+    }
+}
+
+fn disabled_ink(color: Color32) -> Color32 {
+    if color.a() == 0 {
+        color
+    } else {
+        DISABLED_INK
+    }
+}
+
+fn disable_shape(shape: &mut egui::Shape) {
+    use egui::epaint::ColorMode;
+    let path_stroke = |stroke: &mut egui::epaint::PathStroke| {
+        if let ColorMode::Solid(c) = &mut stroke.color {
+            *c = disabled_ink(*c);
+        }
+    };
+    match shape {
+        egui::Shape::Vec(shapes) => shapes.iter_mut().for_each(disable_shape),
+        egui::Shape::Circle(c) => {
+            c.fill = disabled_fill(c.fill);
+            c.stroke.color = disabled_ink(c.stroke.color);
+        }
+        egui::Shape::Ellipse(e) => {
+            e.fill = disabled_fill(e.fill);
+            e.stroke.color = disabled_ink(e.stroke.color);
+        }
+        egui::Shape::LineSegment { stroke, .. } => stroke.color = disabled_ink(stroke.color),
+        egui::Shape::Path(p) => {
+            p.fill = disabled_fill(p.fill);
+            path_stroke(&mut p.stroke);
+        }
+        egui::Shape::Rect(r) => {
+            r.fill = disabled_fill(r.fill);
+            r.stroke.color = disabled_ink(r.stroke.color);
+        }
+        egui::Shape::Mesh(mesh) => {
+            for v in &mut std::sync::Arc::make_mut(mesh).vertices {
+                v.color = disabled_fill(v.color);
+            }
+        }
+        egui::Shape::QuadraticBezier(b) => {
+            b.fill = disabled_fill(b.fill);
+            path_stroke(&mut b.stroke);
+        }
+        egui::Shape::CubicBezier(b) => {
+            b.fill = disabled_fill(b.fill);
+            path_stroke(&mut b.stroke);
+        }
+        _ => {}
+    }
+}
 
 /// Paint one original icon into `rect`.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon) {
@@ -312,9 +402,13 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon) {
             );
         }
         Icon::Copy => {
-            painter.rect_filled(inset, 0.0, Color32::WHITE);
-            painter.rect_stroke(inset, 0.0, thin, StrokeKind::Inside);
-            arrow(painter, c, 1.0, YELLOW, s);
+            // 剪贴板复制：两张错位叠放的纸（后一张只描边，前一张白底盖住它）。
+            let page = Vec2::new(s * 0.56, s * 0.66);
+            let back = Rect::from_min_size(inset.left_top(), page);
+            let front = Rect::from_min_size(inset.right_bottom() - page, page);
+            painter.rect_stroke(back, 1.0, thin, StrokeKind::Inside);
+            painter.rect_filled(front, 1.0, Color32::WHITE);
+            painter.rect_stroke(front, 1.0, Stroke::new(1.25, BLUE), StrokeKind::Inside);
         }
         Icon::CopyLeft | Icon::CopyRight => {
             let direction = if icon == Icon::CopyLeft { -1.0 } else { 1.0 };
@@ -327,43 +421,12 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon) {
             arrow(painter, c + Vec2::new(0.0, s * 0.12), direction, BLUE, s);
         }
         Icon::Next | Icon::Prev => {
-            let direction = if icon == Icon::Next { 1.0 } else { -1.0 };
-            let tip = c + Vec2::new(0.0, s * 0.36 * direction);
-            painter.line_segment(
-                [c - Vec2::new(0.0, s * 0.34 * direction), tip],
-                Stroke::new(2.0, YELLOW),
-            );
-            arrow_head(
-                painter,
-                tip,
-                direction * std::f32::consts::FRAC_PI_2,
-                YELLOW,
-            );
-            painter.line_segment(
-                [tip + Vec2::new(-s * 0.2, -s * 0.25 * direction), tip],
-                thin,
-            );
+            let dy = if icon == Icon::Next { 1.0 } else { -1.0 };
+            block_arrow(painter, c, s, Vec2::new(0.0, dy));
         }
         Icon::ArrowLeft | Icon::ArrowRight => {
-            let d = if icon == Icon::ArrowLeft { -1.0 } else { 1.0 };
-            let points = [
-                (-0.34, -0.12),
-                (0.02, -0.12),
-                (0.02, -0.30),
-                (0.38, 0.0),
-                (0.02, 0.30),
-                (0.02, 0.12),
-                (-0.34, 0.12),
-            ]
-            .map(|(x, y)| c + Vec2::new(x * s * d, y * s));
-            // 凹多边形先三角化，不把凹路径交给 convex_polygon。
-            painter.add(egui::Shape::convex_polygon(
-                vec![points[2], points[3], points[4]],
-                YELLOW,
-                Stroke::NONE,
-            ));
-            painter.rect_filled(Rect::from_two_pos(points[0], points[5]), 0.0, YELLOW);
-            painter.add(egui::Shape::closed_line(points.to_vec(), thin));
+            let dx = if icon == Icon::ArrowLeft { -1.0 } else { 1.0 };
+            block_arrow(painter, c, s, Vec2::new(dx, 0.0));
         }
         Icon::Swap => {
             arc(painter, c, s * 0.29, -2.8, -0.1, stroke);
@@ -773,6 +836,43 @@ fn arrow(painter: &Painter, center: Pos2, direction: f32, color: Color32, size: 
     );
 }
 
+/// 粗块箭头（⇨）：`dir` 为单位方向。杆宽约 0.32s、箭头宽约 0.72s，琥珀实心 + 深琥珀描边。
+/// 顶点吸附到像素中心，16 px 下描边不发虚。
+fn block_arrow(painter: &Painter, c: Pos2, s: f32, dir: Vec2) {
+    let across = Vec2::new(-dir.y, dir.x);
+    let snap = |p: Pos2| {
+        Pos2::new(
+            painter.round_to_pixel_center(p.x),
+            painter.round_to_pixel_center(p.y),
+        )
+    };
+    let at = |along: f32, side: f32| snap(c + dir * (along * s) + across * (side * s));
+    let points = [
+        at(-0.40, -0.15),
+        at(0.0, -0.15),
+        at(0.0, -0.36),
+        at(0.42, 0.0),
+        at(0.0, 0.36),
+        at(0.0, 0.15),
+        at(-0.40, 0.15),
+    ];
+    // 凹多边形拆成两个凸块填充（头三角 + 杆矩形），再整体描边。
+    painter.add(egui::Shape::convex_polygon(
+        vec![points[2], points[3], points[4]],
+        AMBER,
+        Stroke::NONE,
+    ));
+    painter.add(egui::Shape::convex_polygon(
+        vec![points[0], points[1], points[5], points[6]],
+        AMBER,
+        Stroke::NONE,
+    ));
+    painter.add(egui::Shape::closed_line(
+        points.to_vec(),
+        Stroke::new(1.0, AMBER_EDGE),
+    ));
+}
+
 fn arrow_line(painter: &Painter, y: f32, from: f32, to: f32, direction: f32, color: Color32) {
     let end = Pos2::new(to, y);
     painter.line_segment([Pos2::new(from, y), end], Stroke::new(1.3, color));
@@ -855,6 +955,79 @@ mod tests {
                 seen.insert(format!("{:?}", output.shapes)),
                 "重复图形: {icon:?}"
             );
+        }
+    }
+
+    fn colors(shapes: &[egui::epaint::ClippedShape]) -> Vec<Color32> {
+        fn walk(shape: &egui::Shape, out: &mut Vec<Color32>) {
+            use egui::epaint::ColorMode;
+            let path = |s: &egui::epaint::PathStroke, out: &mut Vec<Color32>| {
+                if let ColorMode::Solid(c) = s.color {
+                    out.push(c);
+                }
+            };
+            match shape {
+                egui::Shape::Vec(v) => v.iter().for_each(|s| walk(s, out)),
+                egui::Shape::Circle(c) => out.extend([c.fill, c.stroke.color]),
+                egui::Shape::LineSegment { stroke, .. } => out.push(stroke.color),
+                egui::Shape::Path(p) => {
+                    out.push(p.fill);
+                    path(&p.stroke, out);
+                }
+                egui::Shape::Rect(r) => out.extend([r.fill, r.stroke.color]),
+                egui::Shape::Mesh(m) => out.extend(m.vertices.iter().map(|v| v.color)),
+                _ => {}
+            }
+        }
+        let mut out = Vec::new();
+        for s in shapes {
+            walk(&s.shape, &mut out);
+        }
+        out.retain(|c| c.a() > 0);
+        out
+    }
+
+    fn render(icon: Icon, enabled: bool) -> Vec<egui::epaint::ClippedShape> {
+        // 去掉帧本身（面板底色等）画的形状，只留图标。
+        let ctx = egui::Context::default();
+        let frame = crate::chrome::test_frame(&ctx, Default::default(), |_| {})
+            .shapes
+            .len();
+        let mut shapes = crate::chrome::test_frame(&ctx, Default::default(), |ui| {
+            paint_state(
+                ui.painter(),
+                Rect::from_min_size(Pos2::ZERO, Vec2::splat(16.0)),
+                icon,
+                enabled,
+            );
+        })
+        .shapes;
+        shapes.drain(..frame);
+        shapes
+    }
+
+    #[test]
+    fn disabled_icons_are_grey_outlines_on_paper() {
+        for icon in Icon::ALL {
+            let used = colors(&render(icon, false));
+            assert!(!used.is_empty(), "{icon:?}");
+            assert!(
+                used.iter()
+                    .all(|c| *c == DISABLED_INK || *c == DISABLED_PAPER),
+                "{icon:?}: {used:?}"
+            );
+            assert!(used.contains(&DISABLED_INK), "{icon:?} 禁用态没有可见线条");
+        }
+    }
+
+    #[test]
+    fn copy_and_section_arrows_are_amber_blocks_that_turn_hollow_when_disabled() {
+        for icon in [Icon::ArrowLeft, Icon::ArrowRight, Icon::Next, Icon::Prev] {
+            let enabled = colors(&render(icon, true));
+            assert!(enabled.contains(&AMBER) && enabled.contains(&AMBER_EDGE));
+            let disabled = colors(&render(icon, false));
+            // 实心琥珀变纸面，描边变灰墨：一眼可辨的空心灰箭头。
+            assert!(disabled.contains(&DISABLED_PAPER) && disabled.contains(&DISABLED_INK));
         }
     }
 }

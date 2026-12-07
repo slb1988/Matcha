@@ -698,15 +698,7 @@ impl MergeView {
                 self.goto_bookmark(bookmark_command(id, "Go to Bookmark ").unwrap())
             }
             "Next Change Section" | "Previous Change Section" => {
-                let forward = id == "Next Change Section";
-                let target = self.model.next_change(self.current_row, forward).or_else(|| {
-                    // Wrap around：越过末端回到第一个（向上：最后一个）改动区段。
-                    self.next_diff
-                        .wrap_around
-                        .then(|| self.model.edge_change(forward))
-                        .flatten()
-                });
-                match target {
+                match self.change_target(id == "Next Change Section") {
                     Some(row) => self.goto_row(row),
                     None => self.not_found.not_found(self.next_diff),
                 }
@@ -715,6 +707,18 @@ impl MergeView {
         }
     }
 
+    /// Next/Previous Change Section 的目标行；工具栏按钮的可用状态与命令共用。
+    fn change_target(&self, forward: bool) -> Option<usize> {
+        self.model
+            .next_change(self.current_row, forward)
+            .or_else(|| {
+                // Wrap around：越过末端回到第一个（向上：最后一个）改动区段。
+                self.next_diff
+                    .wrap_around
+                    .then(|| self.model.edge_change(forward))
+                    .flatten()
+            })
+    }
     /// 活动窗格光标所在的对齐行：输出窗格取光标行所属的对齐行，输入窗格取光标行的对齐行。
     fn caret_row(&self) -> usize {
         let line = self.editor_of(self.active).caret.line;
@@ -1335,7 +1339,8 @@ impl MergeView {
             self.command(&action);
         }
         let on_section = self.model.section_at(self.current_row).is_some();
-        let changes = self.model.has_changes();
+        let next = self.change_target(true).is_some();
+        let prev = self.change_target(false).is_some();
         let items: Vec<ToolItem> = [
             (Icon::Home, "Home", "Home", "home", true),
             (Icon::Save, "Save", "Save Output", "file", true),
@@ -1354,14 +1359,14 @@ impl MergeView {
                 "Next Change",
                 "Next Change Section",
                 "nav",
-                changes,
+                next,
             ),
             (
                 Icon::Prev,
                 "Prev Change",
                 "Previous Change Section",
                 "nav",
-                changes,
+                prev,
             ),
         ]
         .into_iter()

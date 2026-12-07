@@ -328,6 +328,62 @@ impl TableCompareView {
             self.edited();
         }
     }
+    /// 工具栏 Next/Prev Diff（Difference Row）是否有目标：与 [`Self::navigate`] 的行导航同口径。
+    pub(super) fn can_navigate_rows(&self, forward: bool) -> bool {
+        if !self.is_ready() {
+            return false;
+        }
+        let p = self.pair.as_ref().unwrap();
+        let Some(last) = p.map.row_count().checked_sub(1) else {
+            return false;
+        };
+        let rows = &p.cache.diff_rows;
+        let row = self.grid.cursor.row.min(last);
+        let found = if forward {
+            rows.partition_point(|&r| r <= row) < rows.len()
+        } else {
+            rows.partition_point(|&r| r < row) > 0
+        };
+        found || (self.next_diff.wrap_around && !rows.is_empty())
+    }
+    /// 工具栏 Copy（Copy Cell to Other）是否会产生效果：比较就绪、目标侧可写，且选区里至少
+    /// 有一个不相同的单元格。超大选区只抽查前 4096 个差异行，之后按可用处理（每帧调用）。
+    pub(super) fn can_copy_cells(&self) -> bool {
+        let to = 1 - self.grid.active;
+        if self.files[to].readonly || !self.is_ready() {
+            return false;
+        }
+        let p = self.pair.as_ref().unwrap();
+        let a = self.grid.anchor.unwrap_or(self.grid.cursor);
+        let b = self.grid.cursor;
+        let span = a.column.min(b.column)..=a.column.max(b.column);
+        let columns: Vec<usize> = self
+            .grid
+            .columns
+            .iter()
+            .copied()
+            .filter(|c| span.contains(c))
+            .collect();
+        if columns.is_empty() || p.projection.is_empty() {
+            return false;
+        }
+        let (lo, hi) = (a.row.min(b.row), a.row.max(b.row));
+        let rows = &p.cache.diff_rows;
+        let start = rows.partition_point(|&r| r < lo);
+        for (n, &row) in rows[start..].iter().take_while(|&&r| r <= hi).enumerate() {
+            if n >= 4096 {
+                return true;
+            }
+            if columns.iter().any(|&c| {
+                p.map
+                    .cell_importance(row, c)
+                    .is_some_and(|i| i != bc_engine_table::compare::Importance::Same)
+            }) {
+                return true;
+            }
+        }
+        false
+    }
     pub(super) fn copy(&mut self, whole_row: bool) {
         let from = self.grid.active;
         let to = 1 - from;

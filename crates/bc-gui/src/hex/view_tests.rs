@@ -1421,3 +1421,30 @@ fn disk_change_reload_of_one_side_clamps_the_cursor_and_keeps_the_other_sides_ed
     assert!(v.disk_prompt.as_ref().unwrap().changed[0].dirty);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn toolbar_copy_and_navigation_grey_out_when_they_would_do_nothing() {
+    let mut v = HexCompareView::from_bytes(corpus("left.bin"), corpus("right.bin"));
+    ready(&mut v);
+    let enabled = |v: &HexCompareView, id: &str| {
+        v.toolbar_items()
+            .into_iter()
+            .find(|i| i.action_id == id)
+            .unwrap()
+            .enabled
+    };
+    // 起点：没有选区可复制；向下有差异、向上没有。
+    assert!(!enabled(&v, "edit.copy"));
+    assert!(enabled(&v, "nav.next"));
+    assert!(!enabled(&v, "nav.prev"));
+    v.select_all(0);
+    assert!(enabled(&v, "edit.copy"));
+    // 走到最后一个差异：Next 变灰，Prev 可用；Wrap around 打开后 Next 可回绕。
+    while v.difference_target(true).is_some() {
+        v.next_difference(true);
+    }
+    assert!(!enabled(&v, "nav.next"));
+    assert!(enabled(&v, "nav.prev"));
+    v.next_diff.wrap_around = true;
+    assert!(enabled(&v, "nav.next"));
+}

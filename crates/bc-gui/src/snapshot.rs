@@ -654,7 +654,7 @@ pub fn demo_tools() -> Vec<ToolItem> {
         ("Minor", "minor", Toggle, Icon::Minor, None),
         ("Rules", "rules", Normal, Icon::Rules, Some("format")),
         ("Format", "format", Split, Icon::Format, Some("format")),
-        ("Copy", "copy", Normal, Icon::Copy, Some("copy")),
+        ("Copy", "copy", Normal, Icon::ArrowRight, Some("copy")),
         ("Next Section", "next", Normal, Icon::Next, Some("section")),
         ("Prev Section", "prev", Normal, Icon::Prev, Some("section")),
         ("Swap", "swap", Normal, Icon::Swap, Some("reload")),
@@ -822,17 +822,14 @@ impl ChromeDemo {
                                             egui::vec2(32.0, 28.0),
                                             egui::Sense::hover(),
                                         );
-                                        let mut painter = ui.painter().clone();
-                                        if disabled {
-                                            painter.set_opacity(0.35);
-                                        }
-                                        crate::chrome::icons::paint(
-                                            &painter,
+                                        crate::chrome::icons::paint_state(
+                                            ui.painter(),
                                             egui::Rect::from_center_size(
                                                 rect.center(),
                                                 egui::Vec2::splat(size),
                                             ),
                                             *icon,
+                                            !disabled,
                                         );
                                     }
                                 });
