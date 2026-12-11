@@ -23,6 +23,11 @@ bc-shell = { workspace = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }
 
+# Finder / `open -a` / P4V 把文件作为 Apple Event（odoc）投给 Matcha.app，见 src/mac_open.rs。
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSObject", "NSString", "NSURL"] }
+
 [dev-dependencies]
 bc-instance = { workspace = true }
 bc-engine-table = { workspace = true }

@@ -150,6 +150,18 @@ fn info_plist() -> String {
     <key>CFBundleShortVersionString</key><string>{VERSION}</string>
     <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <!-- 接受任意文件/文件夹的“打开文档”事件（P4V、Finder 打开方式、open -a），由 Matcha 开比较；
+         Alternate：只出现在“打开方式”里，不抢任何类型的默认程序。 -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>File or Folder</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array><string>public.item</string></array>
+        </dict>
+    </array>
 </dict>
 </plist>
 "#
@@ -364,6 +376,10 @@ mod tests {
         };
         assert!(plist.contains("<key>CFBundleExecutable</key><string>matcha</string>"));
         assert!(plist.contains(&format!("<string>{VERSION}</string>")));
+        // 没有文档类型时，P4V / Finder 把文件交给 Matcha.app 会被系统直接拒绝。
+        assert!(plist.contains("<key>CFBundleDocumentTypes</key>"));
+        assert!(plist.contains("<string>public.item</string>"));
+        assert!(plist.contains("<key>LSHandlerRank</key><string>Alternate</string>"));
     }
 
     #[test]

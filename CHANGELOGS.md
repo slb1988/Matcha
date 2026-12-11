@@ -4,6 +4,8 @@
 
 ## 2026-12-11
 
+- **macOS：P4V 的 Diff 应用可直接填 `/Applications/Matcha.app`**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：此前 P4V 比较时系统弹出 “The document “INDEX#1.md” could not be opened. Matcha cannot open files in the “Markdown” format”，因为 P4V、Finder“打开方式”和 `open -a` 都通过打开文档事件交文件，而 Matcha.app 没有声明可打开的文档类型，也不处理该事件。现在 `Info.plist` 接受任意文件和文件夹（只出现在“打开方式”里，不改任何文件类型的默认程序），Matcha 收到的两个文件按顺序开左右比较标签页；Matcha 未运行或已运行都可以。合并仍需把 Application 填成 `Matcha.app/Contents/MacOS/matcha` 可执行文件，才能等待合并结果。
+
 - **macOS 本地发布**：现在会自动更新 `/Applications/Matcha.app` 并与本次构建逐文件核对，不再停在 `target/dist/`。单独运行 `cargo xtask dist` 仍只打包，不安装。
 
 ## 2026-12-07

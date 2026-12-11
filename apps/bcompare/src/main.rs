@@ -40,9 +40,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod console;
+#[cfg(target_os = "macos")]
+mod mac_open;
 mod routing;
 
-use bc_gui::remote::{Outcome, RemoteOpen, RemoteSender};
+use bc_gui::remote::{Outcome, RemoteInbox, RemoteOpen, RemoteSender};
 use bc_instance::{Reply, Request, Responder, Role, WAIT_ENV};
 use bc_script::cli::{self, CliArgs};
 use bc_script::runner::{RunnerOptions, Script, ScriptRunner, Streams};
@@ -380,8 +382,18 @@ fn shell_verb(verb: cli::ShellVerb, path: &Path) -> std::io::Result<Option<(Path
 
 fn run_gui(
     options: bc_gui::LaunchOptions,
-    remote: Option<bc_gui::remote::RemoteInbox>,
+    remote: Option<(RemoteSender, RemoteInbox)>,
 ) -> ExitCode {
+    // macOS：Finder / `open -a` / P4V（Diff 应用填 Matcha.app）把文件作为 odoc 事件投给本进程，
+    // 与单实例转交一样开新标签页。没有单实例通道（`/solo`、开发运行）时也自建一条。
+    #[cfg(target_os = "macos")]
+    let remote = {
+        let (sender, inbox) = remote.unwrap_or_else(bc_gui::remote::channel);
+        mac_open::install(move |paths| open_documents(&sender, paths));
+        Some(inbox)
+    };
+    #[cfg(not(target_os = "macos"))]
+    let remote = remote.map(|(_, inbox)| inbox);
     match bc_gui::run_with_remote(options, remote) {
         // 启动标签页的结果码：合并页 0 / 14 / 101 / 100，其余为 0。
         Ok(code) => exit_raw(code),
@@ -406,10 +418,11 @@ fn single_instance(options: bc_gui::LaunchOptions, args: Vec<String>, wait: bool
         Ok(Role::Primary(_guard)) => {
             sync_shell_menu();
             let (sender, inbox) = bc_gui::remote::channel();
+            let listener = sender.clone();
             match bc_instance::serve(&name, move |request, responder| {
-                accept(&sender, request, responder)
+                accept(&listener, request, responder)
             }) {
-                Ok(()) => run_gui(options, Some(inbox)),
+                Ok(()) => run_gui(options, Some((sender, inbox))),
                 Err(e) => {
                     eprintln!("single-instance listener unavailable ({e}); running alone");
                     run_gui(options, None)
@@ -453,6 +466,21 @@ fn hand_off(name: &str, args: Vec<String>, wait: bool) -> Option<ExitCode> {
             exit(Code::LauncherCannotWait)
         }
     })
+}
+
+/// macOS 打开文档事件：文件按事件顺序当作位置参数（两个 = 左右比较，三/四个 = 合并），
+/// 不等待、无人接收回复。
+#[cfg(target_os = "macos")]
+fn open_documents(sender: &RemoteSender, paths: Vec<PathBuf>) {
+    let request = Request {
+        cwd: std::env::current_dir().unwrap_or_default(),
+        args: paths
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+        wait: false,
+    };
+    accept(sender, request, Responder::new(std::io::sink()));
 }
 
 /// 常驻实例侧（监听线程）：按调用方工作目录解析参数，投递给 UI 线程。不等待的请求

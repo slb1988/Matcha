@@ -34,6 +34,17 @@
   （P4V 会重写同名临时文件）。左右互换、合并与按名打开已保存会话仍开新页。等待型调用
   （`matcha-compc`）复用标签页时，与先前的等待方一起在该页关闭时得到通知。
   代码：`app.rs` 的 `reuse_comparison` / `same_file_key`；测试 `handing_off_an_already_open_comparison_reuses_its_tab`。
+- **macOS 打开文档事件**：P4V 的 Diff Application 填 `/Applications/Matcha.app`（参数 `%1 %2`）、Finder
+  “打开方式”、`open -a Matcha a b` 都不走命令行参数，而是由 LaunchServices 发 odoc Apple Event。
+  `Info.plist` 的 `CFBundleDocumentTypes`（`public.item`，Viewer，`LSHandlerRank=Alternate`，不抢默认程序）
+  让系统肯投递，否则弹 “Matcha cannot open files in the … format”；进程在
+  `applicationWillFinishLaunching` 接管 odoc，把文件按顺序当位置参数走单实例转交同一路径（两个 = 比较，
+  三/四个 = 合并），冷启动与已运行都开新标签页。odoc 不等待：合并请改填
+  `Matcha.app/Contents/MacOS/matcha` 可执行文件。代码：`apps/bcompare/src/mac_open.rs`、`main.rs` 的
+  `open_documents`、`tools/xtask` 的 `info_plist`；测试 `mac_open::tests`、
+  `macos_bundles_the_binaries_and_links_the_command_line_tools`。
+  已知限制：若另有一个非 .app 启动的 `matcha`（如 `target/debug`）占着单实例，系统新开的 Matcha.app
+  会把空参数转交给它后退出，事件里的文件丢失。
 - **视觉设计系统**（ADR 401）：冷中性灰表面 + 发丝线 + 圆角 + 柔和阴影，品牌强调色"抹茶绿"；
   token 集中在 `chrome/theme.rs`。确认类弹框（文本/表格/Hex 未保存、Hex 重载、文件操作确认、
   About）统一用 `chrome/modal.rs`：遮罩卡片、语气徽标、条目列表、Enter=主按钮 / Esc=取消。
