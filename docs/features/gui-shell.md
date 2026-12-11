@@ -55,7 +55,6 @@
     或用 Select... 的系统保存对话框选；留空或填回标准位置都按“默认”保存。相对路径、已存在的文件夹在 OK / Apply 时报错，
     对话框不关。改了位置后旧文件原样留着。
   - **Size**（KB，默认 256，可填 1–102400）：文件超过这个大小时，下一次写入先清空再写。
-  - **Show in Finder**：在 Finder 中选中 Name 框里当前填的文件（还没有日志时打开所在文件夹）。
   三项存 `settings.txt` 的 `logging.launch-log` / `logging.launch-log.file`（空 = 默认）/ `logging.launch-log.max-kb`。
   每次写日志都按文件当前值判断，OK / Apply 后**立即生效、不用重启**（启动行写在 GUI 加载偏好之前，同样读这些键）。
   Windows 上该页各控件为灰色，说明为 “Launch logging is only available on macOS.”。

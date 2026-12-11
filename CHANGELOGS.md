@@ -4,7 +4,7 @@
 
 ## 2026-12-12
 
-- **macOS：Options › Logging 可改日志文件位置和大小上限，页面按分组重排**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Logging 页改成与 P4V Preferences › Logging 相同的布局——“Logging to a file”分组框里依次是 **Enable launch logging to file**、**Name**（日志文件，可直接输入或用 **Select...** 选，默认 `~/Library/Logs/Matcha/launch.log`）、**Size**（KB，默认 256，可填 1–102400，超过后下一次写入从头写），**Show in Finder** 定位 Name 里填的文件。改动仍在 OK / Apply 后立即生效、不用重启；相对路径或文件夹会提示错误。
+- **macOS：Options › Logging 可改日志文件位置和大小上限，页面按分组重排**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Logging 页改成与 P4V Preferences › Logging 相同的布局——“Logging to a file”分组框里依次是 **Enable launch logging to file**、**Name**（日志文件，可直接输入或用 **Select...** 选，默认 `~/Library/Logs/Matcha/launch.log`）、**Size**（KB，默认 256，可填 1–102400，超过后下一次写入从头写）；去掉了上一版的 **Show in Finder** 按钮。改动仍在 OK / Apply 后立即生效、不用重启；相对路径或文件夹会提示错误。
 
 ## 2026-12-11
 

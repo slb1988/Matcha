@@ -515,7 +515,7 @@ impl OptionsDialog {
         }
     }
     /// Logging: a "Logging to a file" group laid out like the reference —
-    /// switch, Name (+ Select...), Size in KB (+ Show in Finder), notes.
+    /// switch, Name (+ Select...), Size in KB, notes.
     fn logging(&mut self, ui: &mut egui::Ui, o: Pos2) {
         let painter = ui.painter().clone();
         let available = crate::launch_log::default_path().is_some();
@@ -570,13 +570,6 @@ impl OptionsDialog {
                 available,
             );
         }
-        let reveal = dialog::button(
-            ui,
-            span(o, 692.0, 148.0, 832.0, 177.0),
-            "Show in Finder",
-            ButtonKind::Normal,
-            available,
-        );
         if select {
             use crate::chrome::native_dialog::{Kind, Request};
             let current = crate::launch_log::parse_file(&self.log_file)
@@ -591,35 +584,7 @@ impl OptionsDialog {
                 self.log_file = path.display().to_string();
             }
         }
-        if reveal {
-            let typed = crate::launch_log::parse_file(&self.log_file);
-            self.error = match typed {
-                Ok(file) => file
-                    .or_else(crate::launch_log::default_path)
-                    .map_or(Ok(()), |path| reveal_in_finder(&path))
-                    .err(),
-                Err(e) => Some(e),
-            };
-        }
     }
-}
-
-/// Select the log in Finder, or open its folder when there is no log yet.
-fn reveal_in_finder(path: &std::path::Path) -> Result<(), String> {
-    let (flag, target) = if path.exists() {
-        (Some("-R"), path)
-    } else {
-        let dir = path.parent().unwrap_or(path);
-        if !dir.exists() {
-            return Err("No launch log yet".into());
-        }
-        (None, dir)
-    };
-    let mut open = std::process::Command::new("open");
-    open.args(flag).arg(target);
-    open.spawn()
-        .map(drop)
-        .map_err(|e| format!("Show in Finder: {e}"))
 }
 
 #[cfg(test)]
