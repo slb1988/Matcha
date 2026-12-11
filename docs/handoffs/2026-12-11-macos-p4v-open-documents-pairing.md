@@ -25,7 +25,7 @@ map: docs/maps/macos-open-documents.md
 
    > 准确说应该调用的是 /Applications/Matcha.app/Contents/MacOS/matcha
 
-最后交付：两个本地提交（都在 `master`，**未 push**），以及三次覆盖安装到 `/Applications/Matcha.app`（0.1.4）。
+最后交付：两个提交（都在 `master`，2026-12-11 已 push 到 `origin/master`），以及三次覆盖安装到 `/Applications/Matcha.app`（0.1.4）。
 
 | 提交 | 内容 |
 |---|---|
@@ -75,7 +75,7 @@ map: docs/maps/macos-open-documents.md
    - 选项 C：研究 P4V 合并在 macOS 上到底怎么调用（可能同样 `open -a`，也可能对 Merge 用别的方式），再决定。
    - 推荐：**先 C 再 B**。C 只要在 P4V 里配好 Merge 后跑一次，用本次的进程监控脚本 + `launch.log` 就能看清（步骤见“尚未验证的假设”第 1 条）。不决定会卡住：Matcha 作为 macOS 上 P4V 合并工具的可用性。
 2. **启动诊断日志是否常开。** 现在每次在 macOS 上启动都写 `~/Library/Logs/Matcha/launch.log`（一行，256 KB 封顶）。选项：常开（现状，排障方便）／改成环境变量开关（如 `MATCHA_LAUNCH_LOG=1`）／排障结束后删掉。推荐常开：成本是一次小文件追加写，而这次问题正是靠它定位的。不决定不卡任何事。
-3. **是否 push** `254f32a`、`d7ea2d3`。按 AGENTS.md，push 需要你明确要求。
+3. ~~**是否 push** `254f32a`、`d7ea2d3`。~~ **已拍板（2026-12-11）**：你要求 commit & push；两个修复提交已在 `origin/master`，本卡与地图随 `5240b17` 推送。
 4. **临时文件是否清理**（都是本次排查产物，不在仓库里）：`/tmp/matcha-odoc.OoAA/`、`/tmp/matcha-p4v-watch.sh`、`/tmp/matcha-p4v-watch.log`、`/tmp/matcha-direct.out`、`/tmp/matcha-*.png`。推荐清理；留着也无害。
 
 **你替我做了、但我没要求的决定**
@@ -110,7 +110,7 @@ map: docs/maps/macos-open-documents.md
 2. （等你拍板）根据结果决定合并的处理（A/B）。
 3. （可以直接做）在 Windows 上编译并跑 `bcompare` 测试，验证假设第 5 条。
 4. （可以直接做）Finder“打开方式”目测，验证假设第 6 条。
-5. （等你拍板）push 两个提交；清理 `/tmp` 下的排查产物。
+5. ~~push 两个提交~~（已完成，2026-12-11）；（等你拍板）清理 `/tmp` 下的排查产物。
 
 ## 怎么解决的
 
@@ -440,4 +440,5 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 
 ## 后续
 
-- 2026-12-11：两个提交在本地 `master`，未 push；`/Applications/Matcha.app` 为含配对修复的 0.1.4。
+- 2026-12-11：`/Applications/Matcha.app` 为含配对修复的 0.1.4。
+- 2026-12-11：你要求 commit & push。`254f32a`、`d7ea2d3` 已在 `origin/master`；本卡、地图与两个索引以 `5240b17` 提交并推送。工作区里另有 `crates/bc-gui/src/chrome/font_catalog.rs`、`crates/bc-gui/src/chrome/fonts.rs`、`crates/bc-session/src/prefs.rs` 的未提交改动，不属于本任务，未纳入。
