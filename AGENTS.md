@@ -14,6 +14,7 @@ Rust workspace：Matcha（Beyond Compare 风格比较工具）。主程序为 `a
 - 一次提交只放一件事；提交信息用 Conventional Commits 风格（`feat(gui): …`、`fix(text): …`）。
 - 自动提交**只到本地 commit**；`git push` 仍需用户明确要求或确认。
 - 构建或测试失败时不提交，先修复。
+- **只格式化本次改动的文件**：`rustfmt --config skip_children=true <改动的 .rs 文件…>`（仓库根有 `rustfmt.toml`，edition 自动生效；可先加 `--check` 预览）。不要跑整 crate / 整 workspace 的 `cargo fmt`：仓库里有不少未格式化的旧文件，会被一起改掉，混进本次提交。`skip_children` 防止从 `lib.rs`、`mod.rs` 顺着 `mod` 声明格式化到子模块。提交前用 `git status --short` 确认只动了该动的文件。
 
 ## 合并纪律
 
