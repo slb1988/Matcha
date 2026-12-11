@@ -102,7 +102,9 @@ cargo build -p bcompare
 ./target/debug/matcha
 ```
 
-生成发行版，并把输出目录的路径存到 `dist`（Apple Silicon 为 `target/dist/matcha-<版本>-macos-aarch64/`）：
+使用项目的[本地发布流程](.agents/skills/matcha-publish/SKILL.md)时，会自动更新 `/Applications/Matcha.app`，并核对安装内容。
+
+若要手动打包，以下命令只生成发行版，并把输出目录的路径存到 `dist`（Apple Silicon 为 `target/dist/matcha-<版本>-macos-aarch64/`）：
 
 ```sh
 dist="$(cargo xtask dist)"

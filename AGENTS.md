@@ -41,6 +41,7 @@ Rust workspace：Matcha（Beyond Compare 风格比较工具）。主程序为 `a
   - 脚本会先自动结束从本仓库 `target\debug\` 运行的 `matcha` 进程（否则 exe 被占用导致链接失败）；release/dist/安装版不受影响。
 - 构建失败必须当场修复，不要把编译错误留给下一阶段。
 - release 构建与打包只在需要时执行（用户要求发布/打包时）：`cargo build --release -p bcompare`；完整发布包（含 `matcha-comp`/`matcha-compc`、按平台布局组装到 `target/dist/`）用 `cargo xtask dist`。
+- **macOS 本地发布的交付位置是 `/Applications/Matcha.app`**：按 [matcha-publish](.agents/skills/matcha-publish/SKILL.md) 自动覆盖安装并核对，不用再次询问。`target/dist/` 只是中间产物；普通 debug 编译或明确要求「只打包、不安装」时不更新应用。
 
 ## 常用命令
 

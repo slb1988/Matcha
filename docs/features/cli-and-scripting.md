@@ -69,6 +69,8 @@ matcha /tablemerge /automerge base.csv theirs.csv yours.csv result.csv
 cargo test -p bc-script
 ```
 
+macOS [本地发布](../../.agents/skills/matcha-publish/SKILL.md)会把本次打包的 `Matcha.app` 安装到 `/Applications/Matcha.app`，并与构建产物逐文件核对。单独执行 `cargo xtask dist` 只组装发行目录，不安装。
+
 速查手册：`.agents/skills/matcha-cli/SKILL.md`。
 
 ## 深入阅读

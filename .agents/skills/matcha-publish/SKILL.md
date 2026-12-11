@@ -1,21 +1,48 @@
 ---
 name: matcha-publish
-description: Matcha 本地构建打包；用户明确要求发布到 GitHub Releases 时，整理自上一正式版以来的中文变更说明，构建、按授权推送并核验发行包。
+description: Matcha 本地构建发布（macOS 自动更新 /Applications/Matcha.app，Windows 组装发行目录）；用户明确要求发布到 GitHub Releases 时，整理自上一正式版以来的中文变更说明，构建、按授权推送并核验发行包。
 metadata:
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Matcha 发布
 
 **先分清请求。**「发布」「打个包」「本地发布」只走本地流程。只有用户明确要求 **GitHub / GitHub Releases / 远程发布**，才允许打 tag 和创建 Release。讨论、总结或修改本 skill 不算发布授权。远程发布也不等于授权推送尚未发布的分支提交。
 
-## 本地：一条命令，不做远程预检
+## 本地：按当前平台执行，不做远程预检
+
+即使版本号或代码没有变化，也从本次构建取产物。不查 gh 登录、不检查上游、不运行 GitHub 发布脚本；只有用户另要 ZIP 时才压缩。完成后说明「未打 tag、未创建 GitHub Release」。
+
+### macOS：自动安装到 /Applications
+
+每次本地发布都更新 `/Applications/Matcha.app`，无需再问是否覆盖。`dist` 只是组装目录，不能把只打包报告为已发布；只有用户明确要求「只打包、不安装」时才跳过安装。
+
+```sh
+(
+  set -eu
+  dist=$(cargo xtask dist)
+  src="${dist:?}/Matcha.app"
+  dst=/Applications/Matcha.app
+  bundle_id() { /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist"; }
+  id=$(bundle_id "$src")
+  if [ -L "$dst" ] || { [ -e "$dst" ] && [ "$(bundle_id "$dst")" != "$id" ]; }; then
+    echo "目标不是可覆盖的 Matcha 应用：$dst" >&2; exit 1
+  fi
+  /usr/bin/rsync -aEc --delay-updates --delete-after "$src/" "$dst/"
+  /usr/bin/diff -qr "$src" "$dst"
+  /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$dst/Contents/Info.plist"
+)
+```
+
+按安装位置报告版本。复制或比对失败时报告原因，不回退到 `~/Applications`，不自动提权或强退运行中的应用。
+
+### Windows：组装发行目录
 
 ```powershell
 cargo xtask dist
 ```
 
-即使没有代码变动也直接运行。列出 stdout 最后一行指向的目录，报告版本和四个文件：`matcha.exe`、`matcha.com`、`matcha-comp.exe`、`README.txt`。明确说明「未打 tag、未创建 GitHub Release」。不查 gh 登录、不检查上游、不运行发布脚本；只有用户另要 ZIP 时才压缩。
+列出 stdout 最后一行指向的目录，报告版本和四个文件：`matcha.exe`、`matcha.com`、`matcha-comp.exe`、`README.txt`。
 
 ## GitHub：先确定发布什么，再写入远端
 
