@@ -121,30 +121,10 @@ pub fn install(on_open: impl Fn(Vec<PathBuf>) + 'static) {
     std::mem::forget(handler);
 }
 
-/// 启动与打开文档事件的诊断记录：`~/Library/Logs/Matcha/launch.log`（超过 256 KB 从头写）。
+/// 启动与打开文档事件的诊断记录（`~/Library/Logs/Matcha/launch.log`，Options › Logging 可关）。
 /// 排查 P4V / Finder 交给 Matcha 的到底是命令行参数还是 odoc、交了几个文件。
 pub fn trace(line: &str) {
-    use std::io::Write;
-    let Some(home) = std::env::var_os("HOME") else {
-        return;
-    };
-    let dir = PathBuf::from(home).join("Library/Logs/Matcha");
-    let path = dir.join("launch.log");
-    let fresh = std::fs::metadata(&path).is_ok_and(|m| m.len() > 256 * 1024);
-    let file = std::fs::create_dir_all(&dir).and_then(|()| {
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(!fresh)
-            .write(true)
-            .truncate(fresh)
-            .open(&path)
-    });
-    if let Ok(mut file) = file {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f64());
-        let _ = writeln!(file, "{secs:.3} pid={} {line}", std::process::id());
-    }
+    bc_gui::launch_log::trace(line);
 }
 
 /// odoc 事件的直接参数：文件 URL 列表（只有一个文件时也可能是单个描述符）。

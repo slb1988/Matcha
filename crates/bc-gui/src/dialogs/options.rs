@@ -7,8 +7,9 @@
 //! enabled (Appearance: difference colors and the editor font — family from the
 //! installed monospace fonts, size in points; Text Editing: default tab size and
 //! code page; Backups) plus Startup, which holds the Windows Explorer context
-//! menu switch (`bc-shell`: registers or removes the HKCU verbs on OK/Apply);
-//! the reference's other pages are listed disabled.
+//! menu switch (`bc-shell`: registers or removes the HKCU verbs on OK/Apply),
+//! and Logging (macOS launch diagnostics, `crate::launch_log`); the reference's
+//! other pages are listed disabled.
 use crate::chrome::{
     dialog::{self, ButtonKind, Placement},
     theme,
@@ -19,7 +20,7 @@ use eframe::egui::{self, Color32, FontId, Pos2, Rect, Stroke, StrokeKind, Vec2};
 /// Client size of the reference dialog.
 pub const CLIENT: Vec2 = Vec2::new(859.0, 655.0);
 /// Reference page list; `true` = backed by Matcha preferences.
-pub const PAGES: [(&str, bool); 11] = [
+pub const PAGES: [(&str, bool); 12] = [
     ("Startup", true),
     ("Tabs", false),
     ("Appearance", true),
@@ -31,6 +32,7 @@ pub const PAGES: [(&str, bool); 11] = [
     ("Commands", false),
     ("Open With", false),
     ("Tweaks", true),
+    ("Logging", true),
 ];
 const NAV_WIDTH: f32 = 241.0;
 const ROW: f32 = 37.0;
@@ -492,9 +494,72 @@ impl OptionsDialog {
                     dialog::label(&painter, at(o, 274.0, 128.0 + 20.0 * n as f32), line, check);
                 }
             }
+            "Logging" => self.logging(ui, o),
             _ => {}
         }
     }
+    /// Logging › launch.log switch, its location and a Show in Finder button.
+    fn logging(&mut self, ui: &mut egui::Ui, o: Pos2) {
+        let painter = ui.painter().clone();
+        let path = crate::launch_log::path();
+        let available = path.is_some();
+        let draft = self.draft.as_mut().unwrap();
+        dialog::label(&painter, at(o, 258.0, 46.0), "Logging to a file:", true);
+        dialog::checkbox(
+            ui,
+            at(o, 274.0, 72.0),
+            "Record launches and opened files in launch.log",
+            &mut draft.logging.launch_log,
+            available,
+        );
+        let on = available && draft.logging.launch_log;
+        let shown = path.as_ref().map_or_else(
+            || "Only available on macOS".to_owned(),
+            |p| p.display().to_string(),
+        );
+        dialog::label(&painter, at(o, 294.0, 104.0), "File:", on);
+        dialog::label(&painter, at(o, 334.0, 104.0), &shown, on);
+        let reveal = dialog::button(
+            ui,
+            span(o, 294.0, 128.0, 434.0, 157.0),
+            "Show in Finder",
+            ButtonKind::Normal,
+            available,
+        );
+        for (n, line) in [
+            "One line per launch (command-line arguments) and per file handed over",
+            "by P4V, Finder or \"open -a\", to troubleshoot external tool calls.",
+            "The file starts over beyond 256 KB. Changes take effect at once.",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            dialog::label(&painter, at(o, 294.0, 172.0 + 20.0 * n as f32), line, on);
+        }
+        if reveal {
+            if let Some(path) = path {
+                self.error = reveal_in_finder(&path).err();
+            }
+        }
+    }
+}
+
+/// Select the log in Finder, or open its folder when there is no log yet.
+fn reveal_in_finder(path: &std::path::Path) -> Result<(), String> {
+    let (flag, target) = if path.exists() {
+        (Some("-R"), path)
+    } else {
+        let dir = path.parent().unwrap_or(path);
+        if !dir.exists() {
+            return Err("No launch log yet".into());
+        }
+        (None, dir)
+    };
+    let mut open = std::process::Command::new("open");
+    open.args(flag).arg(target);
+    open.spawn()
+        .map(drop)
+        .map_err(|e| format!("Show in Finder: {e}"))
 }
 
 #[cfg(test)]
@@ -711,5 +776,38 @@ mod tests {
         frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
         assert!(!d.open);
         assert!(!prefs.disk_changes.check);
+    }
+
+    #[test]
+    fn logging_page_toggles_the_launch_log() {
+        let ctx = egui::Context::default();
+        let mut prefs = Prefs::default();
+        let mut d = OptionsDialog {
+            shell_apply: Some(|_| panic!("explorer menu unchanged")),
+            ..Default::default()
+        };
+        d.show(&prefs, Placement::ClientOnly);
+        frame(&ctx, &mut d, &mut prefs, vec![]);
+        frame(&ctx, &mut d, &mut prefs, vec![]);
+        let page = PAGES.iter().position(|(n, _)| *n == "Logging").unwrap();
+        frame(
+            &ctx,
+            &mut d,
+            &mut prefs,
+            click(Pos2::new(100.0, FIRST_ROW + page as f32 * ROW + 18.0)),
+        );
+        assert_eq!(PAGES[d.page].0, "Logging");
+        frame(&ctx, &mut d, &mut prefs, vec![]);
+        assert!(
+            d.draft.as_ref().unwrap().logging.launch_log,
+            "on by default"
+        );
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(280.0, 78.0)));
+        // Only macOS keeps a launch log: elsewhere the switch is greyed out.
+        let available = crate::launch_log::path().is_some();
+        assert_eq!(!d.draft.as_ref().unwrap().logging.launch_log, available);
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
+        assert!(!d.open);
+        assert_eq!(prefs.logging.launch_log, !available);
     }
 }

@@ -122,6 +122,20 @@ impl Default for NextDiffPrefs {
     }
 }
 
+/// Diagnostic logging (reference layout: P4V Preferences › Logging › "Enable logging to file").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LoggingPrefs {
+    /// macOS: record each launch's arguments and every open-documents event in
+    /// `~/Library/Logs/Matcha/launch.log` (troubleshooting P4V / Finder hand-offs).
+    pub launch_log: bool,
+}
+
+impl Default for LoggingPrefs {
+    fn default() -> Self {
+        Self { launch_log: true }
+    }
+}
+
 /// Preferences used by the engines and the CLI.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Prefs {
@@ -133,6 +147,8 @@ pub struct Prefs {
     pub disk_changes: DiskChangePrefs,
     /// Next / Previous Difference behaviour at the ends.
     pub next_diff: NextDiffPrefs,
+    /// Diagnostic log files.
+    pub logging: LoggingPrefs,
     /// Default ANSI code page when detection is inconclusive.
     pub default_code_page: u16,
     /// Tab size fallback when the format does not specify one.
@@ -157,5 +173,10 @@ mod tests {
         let prefs = Prefs::default();
         assert!(prefs.next_diff.message_panel);
         assert!(!prefs.next_diff.wrap_around);
+    }
+
+    #[test]
+    fn launch_log_defaults_on() {
+        assert!(Prefs::default().logging.launch_log);
     }
 }

@@ -1,5 +1,5 @@
 //! 持久化偏好：Tools › Options 的全部设置（差异颜色、编辑器字体、默认 Tab 宽度与代码页、
-//! 备份、磁盘变化检测），见 `docs/features/gui-shell.md`「偏好持久化」。
+//! 备份、磁盘变化检测、启动诊断日志开关），见 `docs/features/gui-shell.md`「偏好持久化」。
 //!
 //! 文件 `settings.txt` 与 `layout.txt` 同目录：首行 [`HEADER`]，之后每行 `键\t值`；
 //! 未识别的键原样保留（新版本写入的键不会被旧版本丢掉）。快照/基准模式经
@@ -18,6 +18,7 @@ const CHECK_DISK: &str = "files.check-changed-on-disk";
 const AUTO_RELOAD: &str = "files.auto-reload";
 const MESSAGE_PANEL: &str = "navigation.show-message-panel";
 const WRAP_AROUND: &str = "navigation.wrap-around";
+const LAUNCH_LOG: &str = "logging.launch-log";
 /// Colour keys (`#RRGGBB`) and the `DiffColors` field each one maps to.
 type ColorField = fn(&mut DiffColors) -> &mut [u8; 3];
 const COLORS: [(&str, ColorField); 4] = [
@@ -64,6 +65,13 @@ pub fn load() -> Prefs {
     let mut prefs = Prefs::default();
     apply(&read_file(), &mut prefs);
     prefs
+}
+
+/// Options › Logging › launch log, read straight from the file: the launch line is
+/// written before the GUI loads its preferences, and a change made in Options is
+/// saved at once, so later events follow it without a restart.
+pub fn launch_log_enabled() -> bool {
+    load().logging.launch_log
 }
 
 /// Write the persisted subset of `prefs` (no-op when persistence is off).
@@ -122,6 +130,9 @@ fn apply(values: &BTreeMap<String, String>, prefs: &mut Prefs) {
     if let Some(on) = values.get(WRAP_AROUND).and_then(|v| parse_bool(v)) {
         prefs.next_diff.wrap_around = on;
     }
+    if let Some(on) = values.get(LAUNCH_LOG).and_then(|v| parse_bool(v)) {
+        prefs.logging.launch_log = on;
+    }
     for (key, field) in COLORS {
         if let Some(rgb) = values.get(key).and_then(|v| parse_rgb(v)) {
             *field(&mut prefs.colors) = rgb;
@@ -149,6 +160,7 @@ fn store(prefs: &Prefs, values: &mut BTreeMap<String, String>) {
         prefs.next_diff.message_panel.to_string(),
     );
     values.insert(WRAP_AROUND.into(), prefs.next_diff.wrap_around.to_string());
+    values.insert(LAUNCH_LOG.into(), prefs.logging.launch_log.to_string());
     let mut colors = prefs.colors;
     for (key, field) in COLORS {
         let [r, g, b] = *field(&mut colors);
@@ -219,6 +231,7 @@ mod tests {
         prefs.disk_changes.auto_reload = true;
         prefs.next_diff.message_panel = false;
         prefs.next_diff.wrap_around = true;
+        prefs.logging.launch_log = false;
         let mut values = parse("# matcha settings v1\nfuture.key\tkept\n");
         store(&prefs, &mut values);
         let text = format(&values);
@@ -239,7 +252,8 @@ mod tests {
                  text.default-tab-size\t65\ntext.default-code-page\tx\nbackups.enabled\tyes\n\
                  colors.important\t#12345\ncolors.unimportant\tred\n\
                  files.check-changed-on-disk\tno\nfiles.auto-reload\t1\n\
-                 navigation.show-message-panel\toff\nnavigation.wrap-around\t\n",
+                 navigation.show-message-panel\toff\nnavigation.wrap-around\t\n\
+                 logging.launch-log\t0\n",
             ),
             &mut prefs,
         );

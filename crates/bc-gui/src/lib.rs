@@ -23,6 +23,7 @@ pub mod disk_watch;
 pub mod filters_bar;
 pub mod hex;
 pub mod home;
+pub mod launch_log;
 pub mod layout;
 pub mod legend;
 pub mod log_panel;

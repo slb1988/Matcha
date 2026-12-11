@@ -11,7 +11,7 @@ macOS 上，P4V、Finder“打开方式”、`open -a Matcha.app a b` 都不通�
 2. **在进程里接住 odoc**：`apps/bcompare/src/mac_open.rs` 在 `applicationWillFinishLaunching` 时向 `NSAppleEventManager` 注册处理器，把事件里的文件 URL 转成路径。
 3. **把拆开投递的文件配回一对**：两个文件不在同一目录时系统发两条单文件 odoc；`Pairing`（`mac_open.rs:40–:63`）3 秒内把它们配成 `[先到, 后到]`。
 4. **交给已有的“转交”路径开标签页**：`open_documents`（`apps/bcompare/src/main.rs:480`）把路径包成和“第二个实例转交参数”完全相同的 `Request`，调用 `accept`（`main.rs:494`）→ `RemoteOpen` → UI 线程 `open_remote` 开比较。
-5. **诊断**：每次启动的 argv 与每条 odoc 写进 `~/Library/Logs/Matcha/launch.log`（`mac_open.rs:126`）。
+5. **诊断**：每次启动的 argv 与每条 odoc 写进 `~/Library/Logs/Matcha/launch.log`（`mac_open.rs:126` → `crates/bc-gui/src/launch_log.rs`；Options › Logging 可关，默认开）。
 
 输入：LaunchServices 发来的 odoc（文件 URL 列表），或命令行参数。
 输出：Matcha 窗口里的比较（或合并）标签页；一行行诊断日志。
@@ -38,7 +38,7 @@ macOS 上，P4V、Finder“打开方式”、`open -a Matcha.app a b` 都不通�
 | `open_documents` | odoc → `Request` → `accept` 的适配函数 | 不是单实例转交：没有管道、没有第二个进程 |
 | 单实例（`bc-instance`） | Windows 上：互斥体 + 命名管道，后来的进程把参数转交给常驻进程 | **macOS 上是空实现**：`claim` 总返回 Primary（`crates/bc-instance/src/lib.rs:155–:159`），`connect` 返回 Unsupported（`:194–:200`），每个进程都自己开窗口 |
 | “已运行时开新标签页” | macOS 上靠 **LaunchServices 把 odoc 投给已在运行的 Matcha.app 进程** | 不是靠 `bc-instance` |
-| `launch.log` | `~/Library/Logs/Matcha/launch.log`，诊断日志 | 不是崩溃日志；只记 `start` 和 `odoc` 两类行 |
+| `launch.log` | `~/Library/Logs/Matcha/launch.log`，诊断日志；Options › Logging 开关（默认开，`logging.launch-log`），写入在 `crates/bc-gui/src/launch_log.rs` | 不是崩溃日志；只记 `start` 和 `odoc` 两类行 |
 
 ## 为什么是现在这样
 
@@ -157,7 +157,7 @@ sequenceDiagram
 
 ### 分支：同一目录的两个文件 / Finder 一次选中两个
 
-系统只发**一条** odoc，列表里两项（`descriptor_paths` 走 `1..=count`，`mac_open.rs:163–:166`）。`Pairing.push` 收到 2 个文件 → 清掉挂起、原样交出（`:49–:52`）。
+系统只发**一条** odoc，列表里两项（`descriptor_paths` 走 `1..=count`，`mac_open.rs:142–:146`）。`Pairing.push` 收到 2 个文件 → 清掉挂起、原样交出（`:49–:52`）。
 
 ### 失败路径：修复前发生了什么（用于理解症状）
 
@@ -208,7 +208,6 @@ stateDiagram-v2
 （每条解决后删除。）
 
 - **待拍板：P4V Merge 在 macOS 上会被配成两个比较。** [交接卡](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md)“需要我拍板的事”第 1 条。
-- **待拍板：`launch.log` 是否常开。** 同上第 2 条。
 - **未验证：“不同目录 → 拆开”的确切规则。** 同上“尚未验证的假设”第 2 条。
 - **未验证：拆开后的顺序总等于参数顺序。** 同上第 3 条。
 - **未验证：3 秒窗口内 Finder 单文件 + P4V Diff 会误配。** 同上第 4 条。

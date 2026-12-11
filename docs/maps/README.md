@@ -19,4 +19,4 @@
 
 | 系统 | 一句话说明 | 代码入口 | 掌握情况 |
 |---|---|---|---|
-| [macos-open-documents](macos-open-documents.md) | macOS 上 P4V / Finder / `open -a` 经 LaunchServices“打开文档”事件把文件交给 Matcha.app，接住、配对、开比较标签页 | `apps/bcompare/src/mac_open.rs`、`apps/bcompare/src/main.rs`（`run_gui` / `open_documents`）、`tools/xtask/src/main.rs`（`info_plist`） | 只做了地图；待拍板 2（P4V Merge、launch.log），未验证 5 |
+| [macos-open-documents](macos-open-documents.md) | macOS 上 P4V / Finder / `open -a` 经 LaunchServices“打开文档”事件把文件交给 Matcha.app，接住、配对、开比较标签页 | `apps/bcompare/src/mac_open.rs`、`apps/bcompare/src/main.rs`（`run_gui` / `open_documents`）、`tools/xtask/src/main.rs`（`info_plist`） | 只做了地图；待拍板 1（P4V Merge），未验证 5 |
