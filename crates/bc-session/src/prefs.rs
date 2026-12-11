@@ -53,14 +53,19 @@ pub struct BackupPrefs {
 /// text compare / text merge panes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EditorFont {
-    /// Installed family name (English); unknown names fall back to Consolas.
+    /// Installed family name (English); unknown names fall back to the
+    /// platform default ([`Self::DEFAULT_FAMILY`]).
     pub family: String,
     /// Size in points (96 dpi: px = pt × 4 / 3).
     pub size_pt: u8,
 }
 
 impl EditorFont {
+    /// Consolas on Windows; Menlo (always installed) on macOS.
+    #[cfg(not(target_os = "macos"))]
     pub const DEFAULT_FAMILY: &'static str = "Consolas";
+    #[cfg(target_os = "macos")]
+    pub const DEFAULT_FAMILY: &'static str = "Menlo";
     pub const DEFAULT_SIZE_PT: u8 = 10;
     pub const SIZE_RANGE: std::ops::RangeInclusive<u8> = 6..=36;
 

@@ -24,13 +24,21 @@
   `keep_on_diff` 的元素（注释）在被设为重要时保留自身风格，一眼可辨"这是注释"。
   全局字形 gamma `theme::TEXT_GAMMA` = 1.0（原始覆盖率，egui 浅色模式推荐值；此前 0.7 使 Consolas 看着像粗体）。
 - **编辑器字体**（参考：Options › Colors, Fonts › Editor Font）：Tools › Options › Appearance 的 **Editor font**
-  选字体族（本机已安装的等宽字体，扫描 `%WINDIR%\Fonts` 与用户字体目录，只读字体表头）与字号（6–36 pt，默认
-  Consolas 10 pt）；OK/Apply 后文本比较与文本合并立即换字体，并写入 `%APPDATA%\Matcha\settings.txt`
+  选字体族（本机已安装的等宽字体，只读字体表头；Windows 扫描 `%WINDIR%\Fonts` 与用户字体目录，macOS 扫描
+  `/System/Library/Fonts`（含 `Supplemental`）、`/Library/Fonts`、`~/Library/Fonts`，`.` 开头的系统隐藏字体不列出）
+  与字号（6–36 pt，默认 Windows Consolas 10 pt、macOS Menlo 10 pt）；OK/Apply 后文本比较与文本合并立即换字体，并写入 `%APPDATA%\Matcha\settings.txt`
   （`editor.font.family` / `editor.font.size`，与其他 Options 设置一起，见 [gui-shell.md](gui-shell.md)「偏好持久化」），下次启动沿用。View › Text display 的字号滑块改的是同一偏好。
   粗体（关键字）用该字体的 Bold 面；只有可变字重时用 `wght` 700；都没有则用常规体。
-  未安装的字体名退回 Consolas。快照/基准模式不读写该文件。
-- **中文与编辑器字体对齐**：编辑器字体缺字（CJK）时回退到微软雅黑，按 GDI 字体链接的做法把回退字体缩放到与编辑器字体
+  未安装的字体名退回平台默认字体（Windows Consolas、macOS Menlo）。快照/基准模式不读写该文件。
+  只靠 PANOSE / `post.isFixedPitch` 判断等宽：macOS 的 Monaco、Courier 两项都没标，所以不在列表里。
+- **编辑器行内放下下伸部**：每行文字画在行顶 +2 px，行高按 Consolas 定（10 pt 时 15 px）。Menlo 这类 ascent 较大的字体
+  （0.93 em）原样画会让 g/j/p/q/y 的下伸部超出约 2 px、被下一行背景盖掉；`fonts::editor_fit` 读字体 ascent 与 `gjpqy`
+  的字形下沿，把常规体、粗体和编辑器 CJK 回退一起上移，刚好让最低的下伸部离行底 0.5 px（所有字号都成立）。Consolas 本来就放得下，不受影响。
+- **中文与编辑器字体对齐**：编辑器字体缺字（CJK）时回退到系统中文字体（Windows 微软雅黑；macOS 苹方 SC，
+  没装苹方时用冬青黑体简体中文 / 黑体-简），按 GDI 字体链接的做法把回退字体缩放到与编辑器字体
   同行高（雅黑 1.32 em → Consolas 1.17 em，约 0.89 倍）并对齐基线（`fonts::editor_cjk_tweak`）；
+  但汉字墨迹至少为编辑器大写字母高度的 1.2 倍——苹方行盒 1.4 em，单按行高会缩到 0.83 倍、比 Menlo 大写字母还小，
+  这条下限把它放大到约 0.94 倍；按 Consolas 和雅黑的度量估算，这条下限在 Windows 上不会生效。
   此前中文比英文大一号、下沉约 2 px，底部被行裁掉。界面（菜单、对话框）里的中文不受影响。
 - **底部行详情**显示两侧当前行；任一行（含行尾符）超宽时，底部短横换成横向滚动条。
   拖滑块、点轨道或左右按钮、在详情区滚动滚轮，都只会横移这两行；侧别箭头固定，上方窗格不跟随。

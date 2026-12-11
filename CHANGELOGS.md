@@ -4,6 +4,8 @@
 
 ## 2026-12-11
 
+- **macOS：界面与编辑器改用系统字体，中文不再显示成方框**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)、[`docs/features/text-compare.md`](docs/features/text-compare.md)）：此前字体路径只按 Windows 写（Segoe UI / Consolas / 微软雅黑），mac 上全部找不到，于是退回 egui 内置的 Ubuntu-Light 和 Hack——没有中文字形，中文显示成方框；Hack 的 g/p/y 下伸部超出 15 px 行高，被下一行盖掉。现在 mac 上界面用 SF Pro，编辑器默认 Menlo（粗体关键字用 Menlo Bold），中文用苹方 SC（没有苹方时用冬青黑体 / 黑体-简）。编辑器字体过高时整体上移，下伸部完整留在行内（Consolas 不受影响）；编辑器里的中文按大写字母高度放大，与英文协调。Options › Editor font 的字体列表现在扫描 mac 字体目录，并能识别名称表只有 Mac 平台记录的字体（如 Menlo）。
+
 - **macOS：修复 P4V 调用 Matcha 只打开主页、不出比较**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：P4V 实际执行 `open -a /Applications/Matcha.app <depot 临时文件> <工作区文件>`，两个文件不在同一目录，系统把它们拆成两个各含一个文件的打开文档事件，Matcha 把每个单文件当成“只提到前台”。现在 3 秒内先后到达的两个单文件事件配成一对，先到的在左侧，直接开比较标签页（Matcha 未运行或已运行都可以）。另外每次启动的参数与收到的文件记到 `~/Library/Logs/Matcha/launch.log`，便于排查外部工具调用。
 
 - **macOS：P4V 的 Diff 应用可直接填 `/Applications/Matcha.app`**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：此前 P4V 比较时系统弹出 “The document “INDEX#1.md” could not be opened. Matcha cannot open files in the “Markdown” format”，因为 P4V、Finder“打开方式”和 `open -a` 都通过打开文档事件交文件，而 Matcha.app 没有声明可打开的文档类型，也不处理该事件。现在 `Info.plist` 接受任意文件和文件夹（只出现在“打开方式”里，不改任何文件类型的默认程序），Matcha 收到的两个文件按顺序开左右比较标签页；Matcha 未运行或已运行都可以。合并仍需把 Application 填成 `Matcha.app/Contents/MacOS/matcha` 可执行文件，才能等待合并结果。

@@ -177,8 +177,14 @@
     编辑时拒绝并提示，不静默丢弃；模态对话框打开时忽略。
   - 文件夹/同步：窗口按中缝分左右两半，只接受文件夹（文件给出提示）；落在浮动的内嵌文本窗口或
     子文件夹窗口上的拖放交给那个窗口自己的视图，其余由文件夹视图消费，避免内嵌视图误换侧。
-- CJK 用系统微软雅黑后备，不捆绑字体。界面字体取系统消息字体（`SPI_GETNONCLIENTMETRICS` + 字体注册表，
-  `bc_shell::message_font`），在后台线程与建窗重叠进行。启动与打开比较时的其余系统查询——文本/表格
+- 字体全部取系统已安装的，不捆绑字体文件（`chrome/fonts.rs` 的 `FontPlan::platform`）：
+  - Windows：CJK 用微软雅黑后备；界面字体取系统消息字体（`SPI_GETNONCLIENTMETRICS` + 字体注册表，
+    `bc_shell::message_font`），在后台线程与建窗重叠进行。
+  - macOS（`FontPlan::macos`）：界面用 SF Pro（`SFNS.ttf` 可变字体，`opsz` 17 文本切面，常规 `wght` 400、标题 600），
+    编辑器默认 Menlo（`Menlo.ttc` 常规 / 粗体），中文用苹方 SC。苹方以 MobileAsset 形式放在
+    `/System/Library/AssetsV2/com_apple_MobileAsset_Font*/…/PingFang.ttc`，路径按目录查找，并按字体名取 TTC 中的
+    PingFang SC Regular；找不到时依次用冬青黑体简体中文、黑体-简。此前 mac 上这些路径全按 Windows 写，
+    实际用的是 egui 内置的 Ubuntu-Light / Hack，没有中文字形（中文显示成方框），Hack 的下伸部也被行裁掉。启动与打开比较时的其余系统查询——文本/表格
   状态栏的文件修改时间、文件夹比较的本地时钟与剩余空间（`LocalFs::free_space`）、表格比较的区域格式
   （`bc_script::platform::locale_formats`）——同样在进程内完成，GUI 不启动 PowerShell 等外部进程。
   热启动首帧约 0.25 s，其中约 0.2 s 是 OpenGL 驱动初始化（glutin/WGL；wgpu 在同机实测 0.65–1.2 s，故保留 glow）。

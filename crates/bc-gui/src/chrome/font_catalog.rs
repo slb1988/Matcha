@@ -85,7 +85,36 @@ pub fn find(name: &str) -> Option<&'static Family> {
     get().iter().find(|f| f.name.eq_ignore_ascii_case(name))
 }
 
+/// TTC member of `path` whose family is `family` (case-insensitive) at the
+/// upright face closest to `weight`.
+pub fn face_index(path: &Path, family: &str, weight: u16) -> Option<u32> {
+    read_faces(path)
+        .ok()?
+        .into_iter()
+        .filter(|f| f.family.eq_ignore_ascii_case(family) && !f.italic)
+        .min_by_key(|f| (i32::from(f.weight) - i32::from(weight)).abs())
+        .map(|f| f.face.index)
+}
+
+/// macOS: the system, local and per-user font folders.
+#[cfg(target_os = "macos")]
+fn font_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = [
+        "/System/Library/Fonts",
+        "/System/Library/Fonts/Supplemental",
+        "/Library/Fonts",
+    ]
+    .into_iter()
+    .map(PathBuf::from)
+    .collect();
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(PathBuf::from(home).join("Library/Fonts"));
+    }
+    dirs
+}
+
 /// `%WINDIR%\Fonts` and the per-user font folder.
+#[cfg(not(target_os = "macos"))]
 fn font_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     if let Some(windir) = std::env::var_os("WINDIR").or_else(|| std::env::var_os("windir")) {
@@ -126,7 +155,11 @@ pub fn scan(dirs: &[PathBuf]) -> Vec<Family> {
 fn families(faces: Vec<Face>) -> Vec<Family> {
     let mut names: Vec<String> = Vec::new();
     for face in &faces {
-        if face.mono && !names.iter().any(|n| n.eq_ignore_ascii_case(&face.family)) {
+        // `.`-prefixed families are hidden system faces (macOS `.SF NS Mono`).
+        if face.mono
+            && !face.family.starts_with('.')
+            && !names.iter().any(|n| n.eq_ignore_ascii_case(&face.family))
+        {
             names.push(face.family.clone());
         }
     }
@@ -223,7 +256,8 @@ fn read_face(file: &mut File, at: u64, path: &Path, index: u32) -> std::io::Resu
 }
 
 /// English family name: typographic family (16) before legacy family (1);
-/// Windows Unicode records, en-US first.
+/// Windows Unicode records (en-US first), then Unicode-platform and Mac Roman
+/// English records (Apple's Menlo / Monaco / Courier carry only those).
 fn family_name(table: &[u8]) -> Option<String> {
     if table.len() < 6 {
         return None;
@@ -242,24 +276,41 @@ fn family_name(table: &[u8]) -> Option<String> {
             u16_at(rec, 4),
             u16_at(rec, 6),
         );
-        if platform != 3 || !matches!(encoding, 0 | 1 | 10) || !matches!(id, 1 | 16) {
+        if !matches!(id, 1 | 16) {
             continue;
         }
+        // Platform rank: Windows en-US, other Windows, Unicode, Mac Roman English.
+        let platform_rank = match (platform, encoding, language) {
+            (3, 0 | 1 | 10, 0x0409) => 0,
+            (3, 0 | 1 | 10, _) => 1,
+            (0, _, _) => 2,
+            (1, 0, 0) => 3,
+            _ => continue,
+        };
         let start = strings + u16_at(rec, 10) as usize;
         let Some(bytes) = table.get(start..start + u16_at(rec, 8) as usize) else {
             continue;
         };
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_be_bytes([c[0], c[1]]))
-            .collect();
-        let Ok(text) = String::from_utf16(&units) else {
-            continue;
+        let text = if platform == 1 {
+            // Mac Roman; family names are ASCII in practice.
+            if !bytes.is_ascii() {
+                continue;
+            }
+            String::from_utf8_lossy(bytes).into_owned()
+        } else {
+            let units: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                .collect();
+            let Ok(text) = String::from_utf16(&units) else {
+                continue;
+            };
+            text
         };
         if text.trim().is_empty() {
             continue;
         }
-        let rank = u8::from(id == 1) * 2 + u8::from(language != 0x0409);
+        let rank = u8::from(id == 1) * 4 + platform_rank;
         if best.as_ref().is_none_or(|(r, _)| rank < *r) {
             best = Some((rank, text.trim().to_owned()));
         }
@@ -346,6 +397,32 @@ mod tests {
         assert_eq!(family_name(&table).as_deref(), Some("Typo"));
     }
 
+    #[test]
+    fn name_table_reads_mac_roman_only_records() {
+        // Apple's Menlo: (1,0,0,1)="Menlo" plus a non-English Mac record.
+        let records: [(u16, u16, &[u8]); 2] = [(1, 0, b"Menlo"), (1, 11, b"Other")];
+        let mut table = Vec::new();
+        for v in [0u16, records.len() as u16, 6 + 12 * records.len() as u16] {
+            table.extend(v.to_be_bytes());
+        }
+        let mut data = Vec::new();
+        for (platform, language, text) in records {
+            for v in [
+                platform,
+                0,
+                language,
+                1,
+                text.len() as u16,
+                data.len() as u16,
+            ] {
+                table.extend(v.to_be_bytes());
+            }
+            data.extend_from_slice(text);
+        }
+        table.extend(data);
+        assert_eq!(family_name(&table).as_deref(), Some("Menlo"));
+    }
+
     #[cfg(windows)]
     #[test]
     fn windows_catalog_lists_consolas_with_bold() {
@@ -353,6 +430,33 @@ mod tests {
         if let Some(consolas) = list.iter().find(|f| f.name == "Consolas") {
             assert!(consolas.bold.is_some());
             assert!(!list.iter().any(|f| f.name == "Segoe UI"));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_catalog_lists_menlo_and_hides_dot_families() {
+        let list = scan(&font_dirs());
+        let menlo = list.iter().find(|f| f.name == "Menlo").expect("Menlo");
+        assert!(menlo.bold.is_some());
+        assert!(!list.iter().any(|f| f.name.starts_with('.')));
+        let pingfang = std::fs::read_dir("/System/Library/AssetsV2")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|root| {
+                std::fs::read_dir(root.path())
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+            })
+            .map(|asset| asset.path().join("AssetData/PingFang.ttc"))
+            .find(|p| p.is_file());
+        if let Some(path) = pingfang {
+            let index = face_index(&path, "PingFang SC", 400).unwrap();
+            let faces = read_faces(&path).unwrap();
+            assert_eq!(faces[index as usize].family, "PingFang SC");
+            assert_eq!(faces[index as usize].weight, 400);
         }
     }
 }
