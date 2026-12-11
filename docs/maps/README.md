@@ -13,6 +13,7 @@
 | 系统 | 一句话说明 | 代码入口 | 掌握情况 |
 |---|---|---|---|
 | [toolbar-command-states](toolbar-command-states.md) | 工具栏 Copy / Next / Prev 两态图标、各视图可用判定，以及只读属性文件的编辑与保存确认 | `crates/bc-gui/src/chrome/icons.rs`、`crates/bc-gui/src/chrome/toolbar.rs`、`crates/bc-gui/src/readonly_save.rs` | 只做了地图；待拍板 6 |
+| [gui-fonts](gui-fonts.md) | 按平台选系统字体（Windows Segoe/Consolas/雅黑，macOS SF Pro/Menlo/苹方）装进 egui 字体族，并让编辑器字形与中文回退放进固定行几何 | `crates/bc-gui/src/chrome/fonts.rs`、`crates/bc-gui/src/chrome/font_catalog.rs` | 只做了地图；待拍板 4，未验证 5 |
 
 ## 平台集成
 
