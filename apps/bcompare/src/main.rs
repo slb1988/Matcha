@@ -72,6 +72,12 @@ fn main() -> ExitCode {
     // 读后即删：GUI 再启动的外部程序不应继承。
     let wait = std::env::var_os(WAIT_ENV).is_some();
     std::env::remove_var(WAIT_ENV);
+    #[cfg(target_os = "macos")]
+    mac_open::trace(&format!(
+        "start ppid={} args={:?}",
+        std::os::unix::process::parent_id(),
+        std::env::args().skip(1).collect::<Vec<_>>()
+    ));
     let perf_env = bc_gui::perf::enabled() || bc_gui::perf::exit_after_ready();
 
     let (dev, args) = match routing::split_dev_flags(std::env::args().skip(1)) {

@@ -134,7 +134,7 @@ cargo test -p bc-gui --lib merge
 ### P4V 配置
 
 - Application：`matcha.exe`；Arguments：`%b %1 %2 %r`。
-  macOS 上 Application 填可执行文件 `/Applications/Matcha.app/Contents/MacOS/matcha`：填 `.app` 时 P4V 经打开文档事件交文件，不等待合并结果。
+  macOS 上 P4V 的 Diff 即使填 `Matcha.app/Contents/MacOS/matcha` 也实测改用 `open -a Matcha.app` 经打开文档事件交文件（不等待）；合并是否同样如此、能否等到结果**尚未验证**。
   base / theirs / yours / result 分别映射为 BASE / RIGHT / LEFT / output；界面保存写 LEFT（本地文件）并同步 `%r`。
 - 想“能自动合并就不弹窗”，Arguments 用 `/automerge /reviewconflicts %b %1 %2 %r`。
 - 合并调用隐式等待，已有实例也会等待合并标签页关闭并返回结果码；不需要依赖启动器等待标记。
