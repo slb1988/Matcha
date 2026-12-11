@@ -2,6 +2,10 @@
 
 本文件记录 Matcha 的用户可感知变动（功能、行为、修复）。每次变动追加一条，最新在最上。
 
+## 2026-12-12
+
+- **macOS：Options › Logging 可改日志文件位置和大小上限，页面按分组重排**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Logging 页改成与 P4V Preferences › Logging 相同的布局——“Logging to a file”分组框里依次是 **Enable launch logging to file**、**Name**（日志文件，可直接输入或用 **Select...** 选，默认 `~/Library/Logs/Matcha/launch.log`）、**Size**（KB，默认 256，可填 1–102400，超过后下一次写入从头写），**Show in Finder** 定位 Name 里填的文件。改动仍在 OK / Apply 后立即生效、不用重启；相对路径或文件夹会提示错误。
+
 ## 2026-12-11
 
 - **macOS：启动诊断日志可在 Options 里开关**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Tools › Options 新增 **Logging** 页，勾选 **Record launches and opened files in launch.log**（默认开）时照旧把每次启动的参数和 P4V / Finder / `open -a` 交来的文件记到 `~/Library/Logs/Matcha/launch.log`；取消勾选后不再写入，OK / Apply 后立即生效、不用重启。页上显示日志路径，**Show in Finder** 直接定位该文件，便于排查外部工具调用问题。Windows 上该页为灰色。

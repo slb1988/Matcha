@@ -38,7 +38,7 @@ macOS 上，P4V、Finder“打开方式”、`open -a Matcha.app a b` 都不通�
 | `open_documents` | odoc → `Request` → `accept` 的适配函数 | 不是单实例转交：没有管道、没有第二个进程 |
 | 单实例（`bc-instance`） | Windows 上：互斥体 + 命名管道，后来的进程把参数转交给常驻进程 | **macOS 上是空实现**：`claim` 总返回 Primary（`crates/bc-instance/src/lib.rs:155–:159`），`connect` 返回 Unsupported（`:194–:200`），每个进程都自己开窗口 |
 | “已运行时开新标签页” | macOS 上靠 **LaunchServices 把 odoc 投给已在运行的 Matcha.app 进程** | 不是靠 `bc-instance` |
-| `launch.log` | `~/Library/Logs/Matcha/launch.log`，诊断日志；Options › Logging 开关（默认开，`logging.launch-log`），写入在 `crates/bc-gui/src/launch_log.rs` | 不是崩溃日志；只记 `start` 和 `odoc` 两类行 |
+| `launch.log` | `~/Library/Logs/Matcha/launch.log`，诊断日志；Options › Logging 可关、可改位置和大小上限（默认开、256 KB，`logging.launch-log*`），写入在 `crates/bc-gui/src/launch_log.rs` | 不是崩溃日志；只记 `start` 和 `odoc` 两类行 |
 
 ## 为什么是现在这样
 

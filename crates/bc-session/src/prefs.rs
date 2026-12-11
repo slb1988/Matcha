@@ -122,17 +122,31 @@ impl Default for NextDiffPrefs {
     }
 }
 
-/// Diagnostic logging (reference layout: P4V Preferences › Logging › "Enable logging to file").
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Diagnostic logging (reference layout: P4V Preferences › Logging › "Enable logging
+/// to file", Name, Size).
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoggingPrefs {
-    /// macOS: record each launch's arguments and every open-documents event in
-    /// `~/Library/Logs/Matcha/launch.log` (troubleshooting P4V / Finder hand-offs).
+    /// macOS: record each launch's arguments and every open-documents event
+    /// (troubleshooting P4V / Finder hand-offs).
     pub launch_log: bool,
+    /// Log file; `None` = `~/Library/Logs/Matcha/launch.log`.
+    pub file: Option<std::path::PathBuf>,
+    /// Past this size (KB) the next write starts the file over.
+    pub max_kb: u32,
+}
+
+impl LoggingPrefs {
+    pub const DEFAULT_MAX_KB: u32 = 256;
+    pub const MAX_KB_RANGE: std::ops::RangeInclusive<u32> = 1..=102_400;
 }
 
 impl Default for LoggingPrefs {
     fn default() -> Self {
-        Self { launch_log: true }
+        Self {
+            launch_log: true,
+            file: None,
+            max_kb: Self::DEFAULT_MAX_KB,
+        }
     }
 }
 
@@ -176,7 +190,10 @@ mod tests {
     }
 
     #[test]
-    fn launch_log_defaults_on() {
-        assert!(Prefs::default().logging.launch_log);
+    fn launch_log_defaults_on_at_the_standard_place_capped_at_256_kb() {
+        let logging = Prefs::default().logging;
+        assert!(logging.launch_log);
+        assert_eq!(logging.file, None);
+        assert_eq!(logging.max_kb, 256);
     }
 }

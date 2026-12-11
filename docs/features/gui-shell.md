@@ -43,19 +43,27 @@
   （P4V 的 depot 临时文件与工作区文件必然如此，实测相隔 13–180 ms）：单文件事件先记下，3 秒内的下一个
   单文件事件与它配成左右一对（先到为左）；一次带多个文件的事件直接交出。凑齐的文件按位置参数走单实例
   转交同一路径（两个 = 比较，三/四个 = 合并），冷启动与已运行都开新标签页；odoc 不等待合并结果。
-  诊断：每次启动的命令行参数与收到的 odoc 记到 `~/Library/Logs/Matcha/launch.log`（超过 256 KB 从头写），
-  开关见下条“启动诊断日志”。
+  诊断：每次启动的命令行参数与收到的 odoc 记到 `~/Library/Logs/Matcha/launch.log`（默认位置，超过 256 KB 从头写），
+  开关、位置与大小见下条“启动诊断日志”。
   代码：`apps/bcompare/src/mac_open.rs`（`Pairing`、`trace`）、`main.rs` 的 `open_documents`、`tools/xtask` 的
   `info_plist`；测试 `mac_open::tests`、`macos_bundles_the_binaries_and_links_the_command_line_tools`。
-- **启动诊断日志开关**（Tools › Options › Logging，仅 macOS 可用）：勾选 **Record launches and opened files in
-  launch.log**（默认开）时，每次启动的命令行参数（`start ppid=… args=[…]`）与每条 odoc 的文件列表（`odoc […]`）
-  各追加一行到 `~/Library/Logs/Matcha/launch.log`（行首 `<unix 秒.毫秒> pid=<pid>`，超过 256 KB 下一次写入时清空重写）；
-  取消勾选后不再写入（已有文件保留）。页上显示日志路径，**Show in Finder** 在 Finder 中选中该文件（还没有日志时打开
-  所在文件夹）。开关存 `settings.txt` 的 `logging.launch-log`，每次写日志都按文件当前值判断，OK / Apply 后**立即生效、
-  不用重启**（启动行写在 GUI 加载偏好之前，同样读这个键）。Windows 上该页的勾选与按钮为灰色。
-  验收：Options › Logging 取消勾选 → OK → `open -a /Applications/Matcha.app a b` 后 `launch.log` 无新行；重新勾选后再试，
-  出现 `start` 与 `odoc` 行。代码：`crates/bc-gui/src/launch_log.rs`（`path` / `trace`）、`dialogs/options.rs` 的
-  `logging`、`settings.rs` 的 `launch_log_enabled`；测试 `launch_log::tests`、`logging_page_toggles_the_launch_log`。
+- **启动诊断日志**（Tools › Options › Logging，仅 macOS 可用；布局参照 P4V Preferences › Logging）：分组框
+  “Logging to a file”里有三项设置——
+  - **Enable launch logging to file**（默认开）：每次启动的命令行参数（`start ppid=… args=[…]`）与每条 odoc 的文件列表
+    （`odoc […]`）各追加一行，行首 `<unix 秒.毫秒> pid=<pid>`。取消勾选后不再写入，已有文件保留。
+  - **Name** + **Select...**：日志文件，默认 `~/Library/Logs/Matcha/launch.log`。可直接输入完整路径（`~/` 开头按主目录展开）
+    或用 Select... 的系统保存对话框选；留空或填回标准位置都按“默认”保存。相对路径、已存在的文件夹在 OK / Apply 时报错，
+    对话框不关。改了位置后旧文件原样留着。
+  - **Size**（KB，默认 256，可填 1–102400）：文件超过这个大小时，下一次写入先清空再写。
+  - **Show in Finder**：在 Finder 中选中 Name 框里当前填的文件（还没有日志时打开所在文件夹）。
+  三项存 `settings.txt` 的 `logging.launch-log` / `logging.launch-log.file`（空 = 默认）/ `logging.launch-log.max-kb`。
+  每次写日志都按文件当前值判断，OK / Apply 后**立即生效、不用重启**（启动行写在 GUI 加载偏好之前，同样读这些键）。
+  Windows 上该页各控件为灰色，说明为 “Launch logging is only available on macOS.”。
+  验收：Options › Logging 取消勾选 → OK → `open -a /Applications/Matcha.app a b` 后日志无新行；重新勾选、Name 改为
+  `~/Desktop/p4v.log`、Size 填 1 → OK → 多次 `open -a`，新行写进桌面上的文件，且文件超过 1 KB 后从头写。
+  代码：`crates/bc-gui/src/launch_log.rs`（`default_path` / `path` / `parse_file` / `trace`）、`dialogs/options.rs` 的
+  `logging`、`settings.rs` 的 `logging`、`chrome/dialog.rs` 的 `group` / `label_right`；测试 `launch_log::tests`、
+  `logging_page_toggles_the_launch_log`、`logging_page_edits_the_file_and_size`。
 - **视觉设计系统**（ADR 401）：冷中性灰表面 + 发丝线 + 圆角 + 柔和阴影，品牌强调色"抹茶绿"；
   token 集中在 `chrome/theme.rs`。确认类弹框（文本/表格/Hex 未保存、Hex 重载、文件操作确认、
   About）统一用 `chrome/modal.rs`：遮罩卡片、语气徽标、条目列表、Enter=主按钮 / Esc=取消。
@@ -94,7 +102,7 @@
   默认 Tab 宽度、默认代码页、保存前备份及后缀、Tweaks 页的磁盘变化检测两个开关（`files.check-changed-on-disk` /
   `files.auto-reload`，见 [disk-change-reload.md](disk-change-reload.md)）、Next Difference 页的两个开关（`navigation.wrap-around`
   默认关 / `navigation.show-message-panel` 默认开，见 [text-compare.md](text-compare.md)「找不到差异时的消息面板」）、Logging 页的
-  启动诊断日志开关（`logging.launch-log`，默认开）——在 OK / Apply（以及 View › Text display 改字号）后写入
+  启动诊断日志的开关、文件与大小（`logging.launch-log*`，默认开 / 标准位置 / 256 KB）——在 OK / Apply（以及 View › Text display 改字号）后写入
   `%APPDATA%\Matcha\settings.txt`（首行 `# matcha settings v1`，之后 `键	值`；颜色为 `#RRGGBB`；
   未识别的键原样保留），启动时读回；无效值忽略、用默认值。快照/基准模式不读不写。Explorer 右键菜单开关仍单独存于
   `shell-menu.txt`。实现：`crates/bc-gui/src/settings.rs`，帧末 `MatchaApp::save_prefs` 检测变化后保存。
@@ -121,7 +129,7 @@
 | `crates/bc-gui/src/home.rs` | 主页与拖放 |
 | `crates/bc-gui/src/chrome/drop.rs` | 比较视图的系统拖放落点 → 左/右侧判定（各视图共用） |
 | `crates/bc-gui/src/settings.rs` | Options 偏好读写（`settings.txt`） |
-| `crates/bc-gui/src/launch_log.rs` | macOS 启动诊断日志 `launch.log`（路径、按开关追加写、256 KB 封顶） |
+| `crates/bc-gui/src/launch_log.rs` | macOS 启动诊断日志（按 Options › Logging 的开关、文件、大小上限追加写） |
 | `crates/bc-gui/src/text/`、`crates/bc-gui/src/merge/`、`table/`、`dir_view.rs`、`sync_view.rs` | 各功能视图（文本合并为 `View::TextMerge`；见对应 feature 文档） |
 | `crates/bc-gui/src/chrome/`、`dialogs/`、`legend.rs`、`log_panel.rs` | 外框、对话框、颜色图例、虚拟化操作日志 |
 | `crates/bc-gui/src/chrome/size_grip.rs` | 右下角窗口缩放把手（命中区、点阵纹理、按下发起系统缩放） |

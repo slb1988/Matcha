@@ -4,7 +4,7 @@
 //! 文件 `settings.txt` 与 `layout.txt` 同目录：首行 [`HEADER`]，之后每行 `键\t值`；
 //! 未识别的键原样保留（新版本写入的键不会被旧版本丢掉）。快照/基准模式经
 //! [`disable_persistence`] 只用默认值、不读不写；单元测试中从不读写磁盘。
-use bc_session::prefs::{DiffColors, EditorFont, Prefs};
+use bc_session::prefs::{DiffColors, EditorFont, LoggingPrefs, Prefs};
 use std::collections::BTreeMap;
 
 const HEADER: &str = "# matcha settings v1";
@@ -19,6 +19,8 @@ const AUTO_RELOAD: &str = "files.auto-reload";
 const MESSAGE_PANEL: &str = "navigation.show-message-panel";
 const WRAP_AROUND: &str = "navigation.wrap-around";
 const LAUNCH_LOG: &str = "logging.launch-log";
+const LAUNCH_LOG_FILE: &str = "logging.launch-log.file";
+const LAUNCH_LOG_MAX_KB: &str = "logging.launch-log.max-kb";
 /// Colour keys (`#RRGGBB`) and the `DiffColors` field each one maps to.
 type ColorField = fn(&mut DiffColors) -> &mut [u8; 3];
 const COLORS: [(&str, ColorField); 4] = [
@@ -67,11 +69,11 @@ pub fn load() -> Prefs {
     prefs
 }
 
-/// Options › Logging › launch log, read straight from the file: the launch line is
-/// written before the GUI loads its preferences, and a change made in Options is
-/// saved at once, so later events follow it without a restart.
-pub fn launch_log_enabled() -> bool {
-    load().logging.launch_log
+/// Options › Logging, read straight from the file on every log write: the launch
+/// line is written before the GUI loads its preferences, and a change made in
+/// Options is saved at once, so later events follow it without a restart.
+pub fn logging() -> LoggingPrefs {
+    load().logging
 }
 
 /// Write the persisted subset of `prefs` (no-op when persistence is off).
@@ -133,6 +135,18 @@ fn apply(values: &BTreeMap<String, String>, prefs: &mut Prefs) {
     if let Some(on) = values.get(LAUNCH_LOG).and_then(|v| parse_bool(v)) {
         prefs.logging.launch_log = on;
     }
+    if let Some(file) = values.get(LAUNCH_LOG_FILE) {
+        // Empty = the standard place; only absolute paths are accepted.
+        prefs.logging.file =
+            Some(std::path::PathBuf::from(file.trim())).filter(|p| p.is_absolute());
+    }
+    if let Some(kb) = values
+        .get(LAUNCH_LOG_MAX_KB)
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .filter(|kb| LoggingPrefs::MAX_KB_RANGE.contains(kb))
+    {
+        prefs.logging.max_kb = kb;
+    }
     for (key, field) in COLORS {
         if let Some(rgb) = values.get(key).and_then(|v| parse_rgb(v)) {
             *field(&mut prefs.colors) = rgb;
@@ -161,6 +175,16 @@ fn store(prefs: &Prefs, values: &mut BTreeMap<String, String>) {
     );
     values.insert(WRAP_AROUND.into(), prefs.next_diff.wrap_around.to_string());
     values.insert(LAUNCH_LOG.into(), prefs.logging.launch_log.to_string());
+    values.insert(
+        LAUNCH_LOG_FILE.into(),
+        prefs
+            .logging
+            .file
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default(),
+    );
+    values.insert(LAUNCH_LOG_MAX_KB.into(), prefs.logging.max_kb.to_string());
     let mut colors = prefs.colors;
     for (key, field) in COLORS {
         let [r, g, b] = *field(&mut colors);
@@ -232,6 +256,8 @@ mod tests {
         prefs.next_diff.message_panel = false;
         prefs.next_diff.wrap_around = true;
         prefs.logging.launch_log = false;
+        prefs.logging.file = Some("/tmp/matcha logs/launch.txt".into());
+        prefs.logging.max_kb = 1024;
         let mut values = parse("# matcha settings v1\nfuture.key\tkept\n");
         store(&prefs, &mut values);
         let text = format(&values);
@@ -253,7 +279,8 @@ mod tests {
                  colors.important\t#12345\ncolors.unimportant\tred\n\
                  files.check-changed-on-disk\tno\nfiles.auto-reload\t1\n\
                  navigation.show-message-panel\toff\nnavigation.wrap-around\t\n\
-                 logging.launch-log\t0\n",
+                 logging.launch-log\t0\nlogging.launch-log.file\trelative/launch.log\n\
+                 logging.launch-log.max-kb\t0\n",
             ),
             &mut prefs,
         );

@@ -49,6 +49,9 @@ pub struct OptionsDialog {
     suffix: String,
     /// Editor font size (points) as typed.
     font_size: String,
+    /// Logging › Name / Size as typed.
+    log_file: String,
+    log_size: String,
     search: String,
     error: Option<String>,
     /// Explorer context menu wanted (draft) / as last applied.
@@ -87,6 +90,10 @@ impl OptionsDialog {
         self.code_page = prefs.default_code_page.to_string();
         self.suffix = prefs.backups.extension.clone().unwrap_or_default();
         self.font_size = prefs.editor_font.size_pt.to_string();
+        self.log_file = crate::launch_log::path(&prefs.logging)
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        self.log_size = prefs.logging.max_kb.to_string();
         crate::chrome::font_catalog::warm();
         self.draft = Some(prefs.clone());
         self.placement = Some(placement);
@@ -126,6 +133,15 @@ impl OptionsDialog {
             .ok()
             .filter(|n| range.contains(n))
             .ok_or_else(|| format!("Font size must be {}..{} pt", range.start(), range.end()))?;
+        prefs.logging.file = crate::launch_log::parse_file(&self.log_file)?;
+        let range = bc_session::prefs::LoggingPrefs::MAX_KB_RANGE;
+        prefs.logging.max_kb = self
+            .log_size
+            .trim()
+            .parse()
+            .ok()
+            .filter(|n| range.contains(n))
+            .ok_or_else(|| format!("Log size must be {}..{} KB", range.start(), range.end()))?;
         Ok(prefs)
     }
     /// Draw the dialog; OK / Apply write the draft into `prefs`.
@@ -498,48 +514,92 @@ impl OptionsDialog {
             _ => {}
         }
     }
-    /// Logging › launch.log switch, its location and a Show in Finder button.
+    /// Logging: a "Logging to a file" group laid out like the reference —
+    /// switch, Name (+ Select...), Size in KB (+ Show in Finder), notes.
     fn logging(&mut self, ui: &mut egui::Ui, o: Pos2) {
         let painter = ui.painter().clone();
-        let path = crate::launch_log::path();
-        let available = path.is_some();
+        let available = crate::launch_log::default_path().is_some();
         let draft = self.draft.as_mut().unwrap();
         dialog::label(&painter, at(o, 258.0, 46.0), "Logging to a file:", true);
+        dialog::group(&painter, span(o, 258.0, 68.0, 848.0, 266.0));
         dialog::checkbox(
             ui,
-            at(o, 274.0, 72.0),
-            "Record launches and opened files in launch.log",
+            at(o, 274.0, 82.0),
+            "Enable launch logging to file",
             &mut draft.logging.launch_log,
             available,
         );
-        let on = available && draft.logging.launch_log;
-        let shown = path.as_ref().map_or_else(
-            || "Only available on macOS".to_owned(),
-            |p| p.display().to_string(),
+        dialog::label_right(&painter, at(o, 330.0, 118.0), "Name:", available);
+        dialog::text_field(
+            ui,
+            span(o, 338.0, 114.0, 728.0, 139.0),
+            egui::Id::unique("options-log-file"),
+            &mut self.log_file,
+            available,
         );
-        dialog::label(&painter, at(o, 294.0, 104.0), "File:", on);
-        dialog::label(&painter, at(o, 334.0, 104.0), &shown, on);
+        let select = dialog::button(
+            ui,
+            span(o, 738.0, 112.0, 832.0, 141.0),
+            "Select...",
+            ButtonKind::Normal,
+            available,
+        );
+        dialog::label_right(&painter, at(o, 330.0, 154.0), "Size:", available);
+        dialog::text_field(
+            ui,
+            span(o, 338.0, 150.0, 438.0, 175.0),
+            egui::Id::unique("options-log-size"),
+            &mut self.log_size,
+            available,
+        );
+        dialog::label(&painter, at(o, 446.0, 154.0), "KB", available);
+        let notes: &[&str] = if available {
+            &[
+                "Each launch and every file handed over by P4V, Finder or \"open -a\" adds a line.",
+                "When the file grows past Size, the next line starts it over.",
+                "Changes apply on OK or Apply; no restart needed.",
+            ]
+        } else {
+            &["Launch logging is only available on macOS."]
+        };
+        for (n, line) in notes.iter().enumerate() {
+            dialog::label(
+                &painter,
+                at(o, 274.0, 192.0 + 20.0 * n as f32),
+                line,
+                available,
+            );
+        }
         let reveal = dialog::button(
             ui,
-            span(o, 294.0, 128.0, 434.0, 157.0),
+            span(o, 692.0, 148.0, 832.0, 177.0),
             "Show in Finder",
             ButtonKind::Normal,
             available,
         );
-        for (n, line) in [
-            "One line per launch (command-line arguments) and per file handed over",
-            "by P4V, Finder or \"open -a\", to troubleshoot external tool calls.",
-            "The file starts over beyond 256 KB. Changes take effect at once.",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            dialog::label(&painter, at(o, 294.0, 172.0 + 20.0 * n as f32), line, on);
+        if select {
+            use crate::chrome::native_dialog::{Kind, Request};
+            let current = crate::launch_log::parse_file(&self.log_file)
+                .ok()
+                .flatten()
+                .or_else(crate::launch_log::default_path);
+            if let Some(path) = Request::new(Kind::SaveFile, "Launch Log File")
+                .initial_opt(current.as_deref())
+                .filter("Log files", &["log", "txt"])
+                .show()
+            {
+                self.log_file = path.display().to_string();
+            }
         }
         if reveal {
-            if let Some(path) = path {
-                self.error = reveal_in_finder(&path).err();
-            }
+            let typed = crate::launch_log::parse_file(&self.log_file);
+            self.error = match typed {
+                Ok(file) => file
+                    .or_else(crate::launch_log::default_path)
+                    .map_or(Ok(()), |path| reveal_in_finder(&path))
+                    .err(),
+                Err(e) => Some(e),
+            };
         }
     }
 }
@@ -778,6 +838,21 @@ mod tests {
         assert!(!prefs.disk_changes.check);
     }
 
+    fn open_logging(ctx: &egui::Context, d: &mut OptionsDialog, prefs: &mut Prefs) {
+        d.show(prefs, Placement::ClientOnly);
+        frame(ctx, d, prefs, vec![]);
+        frame(ctx, d, prefs, vec![]);
+        let page = PAGES.iter().position(|(n, _)| *n == "Logging").unwrap();
+        frame(
+            ctx,
+            d,
+            prefs,
+            click(Pos2::new(100.0, FIRST_ROW + page as f32 * ROW + 18.0)),
+        );
+        assert_eq!(PAGES[d.page].0, "Logging");
+        frame(ctx, d, prefs, vec![]);
+    }
+
     #[test]
     fn logging_page_toggles_the_launch_log() {
         let ctx = egui::Context::default();
@@ -786,28 +861,71 @@ mod tests {
             shell_apply: Some(|_| panic!("explorer menu unchanged")),
             ..Default::default()
         };
-        d.show(&prefs, Placement::ClientOnly);
-        frame(&ctx, &mut d, &mut prefs, vec![]);
-        frame(&ctx, &mut d, &mut prefs, vec![]);
-        let page = PAGES.iter().position(|(n, _)| *n == "Logging").unwrap();
-        frame(
-            &ctx,
-            &mut d,
-            &mut prefs,
-            click(Pos2::new(100.0, FIRST_ROW + page as f32 * ROW + 18.0)),
-        );
-        assert_eq!(PAGES[d.page].0, "Logging");
-        frame(&ctx, &mut d, &mut prefs, vec![]);
+        open_logging(&ctx, &mut d, &mut prefs);
+        let available = crate::launch_log::default_path().is_some();
         assert!(
             d.draft.as_ref().unwrap().logging.launch_log,
             "on by default"
         );
-        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(280.0, 78.0)));
+        // The Name field shows where the log actually goes; Size the 256 KB default.
+        assert_eq!(
+            d.log_file,
+            crate::launch_log::default_path()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default()
+        );
+        assert_eq!(d.log_size, "256");
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(280.0, 88.0)));
         // Only macOS keeps a launch log: elsewhere the switch is greyed out.
-        let available = crate::launch_log::path().is_some();
         assert_eq!(!d.draft.as_ref().unwrap().logging.launch_log, available);
         frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
         assert!(!d.open);
         assert_eq!(prefs.logging.launch_log, !available);
+        // The standard location is stored as "default", not as a fixed path.
+        assert_eq!(prefs.logging.file, None);
+    }
+
+    #[test]
+    fn logging_page_edits_the_file_and_size() {
+        let ctx = egui::Context::default();
+        let mut prefs = Prefs::default();
+        let mut d = OptionsDialog {
+            shell_apply: Some(|_| panic!("explorer menu unchanged")),
+            ..Default::default()
+        };
+        open_logging(&ctx, &mut d, &mut prefs);
+        // Select... fills Name from the save dialog.
+        crate::chrome::native_dialog::mock::respond(Some("/tmp/matcha/p4v.log".into()));
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(785.0, 126.0)));
+        if crate::launch_log::default_path().is_none() {
+            assert!(crate::chrome::native_dialog::mock::last().is_none());
+            return;
+        }
+        let request = crate::chrome::native_dialog::mock::last().expect("save dialog shown");
+        assert_eq!(request.kind, crate::chrome::native_dialog::Kind::SaveFile);
+        assert_eq!(request.initial, crate::launch_log::default_path());
+        assert_eq!(d.log_file, "/tmp/matcha/p4v.log");
+        // Bad sizes and relative names keep the dialog open with a message.
+        d.log_size = "0".into();
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
+        assert!(d.open && d.error.as_deref().is_some_and(|e| e.contains("Log size")));
+        d.log_size = "1024".into();
+        d.log_file = "launch.log".into();
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
+        assert!(d.open && d.error.as_deref().is_some_and(|e| e.contains("full path")));
+        d.log_file = "/tmp/matcha/p4v.log".into();
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
+        assert!(!d.open);
+        assert_eq!(prefs.logging.file, Some("/tmp/matcha/p4v.log".into()));
+        assert_eq!(prefs.logging.max_kb, 1024);
+        // Reopening shows the saved values; clearing Name goes back to the default.
+        open_logging(&ctx, &mut d, &mut prefs);
+        assert_eq!(
+            (d.log_file.as_str(), d.log_size.as_str()),
+            ("/tmp/matcha/p4v.log", "1024")
+        );
+        d.log_file.clear();
+        frame(&ctx, &mut d, &mut prefs, click(Pos2::new(590.0, 629.0)));
+        assert_eq!(prefs.logging.file, None);
     }
 }

@@ -569,6 +569,27 @@ pub fn rule(painter: &egui::Painter, x0: f32, x1: f32, y: f32, color: Color32) {
         color,
     );
 }
+/// Group box under a section label: rounded, subtly filled, hairline edge
+/// (the reference's sunken option groups).
+pub fn group(painter: &egui::Painter, rect: Rect) {
+    painter.rect_filled(rect, theme::RADIUS_MD, theme::SURFACE_SUBTLE);
+    painter.rect_stroke(
+        rect,
+        theme::RADIUS_MD,
+        Stroke::new(1.0, RULE),
+        StrokeKind::Inside,
+    );
+}
+/// Label whose right edge sits at `pos.x` (field captions such as "Name:").
+pub fn label_right(painter: &egui::Painter, pos: Pos2, text: &str, enabled: bool) {
+    painter.text(
+        pos,
+        egui::Align2::RIGHT_TOP,
+        text,
+        font(),
+        text_color(enabled),
+    );
+}
 /// Plain label at `pos` (left-top of the text box).
 pub fn label(painter: &egui::Painter, pos: Pos2, text: &str, enabled: bool) {
     painter.text(
