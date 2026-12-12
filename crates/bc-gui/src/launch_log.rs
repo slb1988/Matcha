@@ -121,10 +121,9 @@ mod tests {
     #[test]
     fn the_name_field_accepts_full_and_home_paths() {
         assert_eq!(parse_file("  "), Ok(None));
-        assert_eq!(
-            parse_file(" /tmp/x/launch.txt "),
-            Ok(Some("/tmp/x/launch.txt".into()))
-        );
+        // A full path on every platform (`/tmp/...` has no drive on Windows).
+        let full = std::env::temp_dir().join("x").join("launch.txt");
+        assert_eq!(parse_file(&format!(" {} ", full.display())), Ok(Some(full)));
         if let Some(home) = std::env::var_os("HOME") {
             assert_eq!(
                 parse_file("~/Desktop/l.log"),

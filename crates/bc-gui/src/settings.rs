@@ -256,7 +256,7 @@ mod tests {
         prefs.next_diff.message_panel = false;
         prefs.next_diff.wrap_around = true;
         prefs.logging.launch_log = false;
-        prefs.logging.file = Some("/tmp/matcha logs/launch.txt".into());
+        prefs.logging.file = Some(std::env::temp_dir().join("matcha logs").join("launch.txt"));
         prefs.logging.max_kb = 1024;
         let mut values = parse("# matcha settings v1\nfuture.key\tkept\n");
         store(&prefs, &mut values);
