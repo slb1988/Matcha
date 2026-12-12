@@ -1,6 +1,6 @@
 # CI：每日构建与正式发布（GitHub Actions）
 
-> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；GitHub 上 Windows 全流程待验证）（2026-12-13 更新；首次运行：mac 通过，Windows 暴露 2 个测试路径问题已修）
+> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；release 工作流尚未实际运行）（2026-12-13 更新；GitHub 上 nightly 双平台已跑通：Windows 1110 个测试 / mac 全部通过，两个 zip 内容已核对）
 
 ## 功能简介
 
@@ -46,10 +46,13 @@ gh workflow run nightly.yml
 gh workflow run release.yml -f version=0.1.4 -f ref=9af1005
 # 带自写说明发布（多行 Markdown）
 gh workflow run release.yml -f version=0.1.4 -f notes="$(cat notes.md)"
-# 查看运行与下载 artifact
+# 查看运行与下载 artifact（原样拿到 zip）
 gh run list --workflow nightly.yml
-gh run download <run-id>
+gh api repos/slb1988/Matcha/actions/runs/<run-id>/artifacts --jq '.artifacts[] | "\(.id) \(.name)"'
+gh api repos/slb1988/Matcha/actions/artifacts/<artifact-id>/zip > <name>.zip
 ```
+
+> 不要用 `gh run download` 取 mac 包：它会把 zip 自动解开，而且解压时丢掉 `bin/` 下的符号链接（变成 40 字节的普通文件）。浏览器里从 Artifacts 下载、或用上面的 `gh api`，拿到的都是原样 zip，用访达或 `ditto -x -k` 解开即可。
 
 改 workflow 后可用 [actionlint](https://github.com/rhysd/actionlint) 做静态检查：`actionlint .github/workflows/*.yml`。
 
