@@ -462,10 +462,8 @@ impl MatchaApp {
         if let Some(name) = session {
             match Self::saved_view(ctx, &name) {
                 Ok(view) => {
-                    self.bench = None;
-                    self.open_tab(view);
+                    self.open_handoff(view, done);
                     self.tabs[self.active].session = Some(name);
-                    self.tabs[self.active].on_close = done;
                 }
                 Err(message) => {
                     self.go_home();
@@ -483,11 +481,7 @@ impl MatchaApp {
         }
         if let Some(launch) = merge {
             match Self::merge_view(*launch) {
-                Ok(view) => {
-                    self.bench = None;
-                    self.open_tab(view);
-                    self.tabs[self.active].on_close = done;
-                }
+                Ok(view) => self.open_handoff(view, done),
                 Err(message) => {
                     self.go_home();
                     if let View::Home(home) = self.view_mut() {
@@ -510,11 +504,7 @@ impl MatchaApp {
             }
             (Some(left), Some(right)) => {
                 match Self::comparison_view(ctx, crate::home::routed(left, right)) {
-                    Some(Ok(view)) => {
-                        self.bench = None;
-                        self.open_tab(view);
-                        self.tabs[self.active].on_close = done;
-                    }
+                    Some(Ok(view)) => self.open_handoff(view, done),
                     error => {
                         let message = match error {
                             Some(Err(e)) => e,
@@ -538,6 +528,20 @@ impl MatchaApp {
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+    /// 转交来的会话开标签页并挂上等待方。窗口里只有一个 Home 页时（Finder / P4V 经
+    /// odoc 拉起本进程、或常驻实例空闲在 Home）直接替换它，于是只看一个比较时 Esc
+    /// 一次即关页退出，不用再多关一次 Home；其余情况追加新标签页。
+    fn open_handoff(&mut self, view: View, done: Option<Completion>) {
+        self.bench = None;
+        if self.tabs.len() == 1 && matches!(self.tabs[0].view, View::Home(_)) {
+            // 旧 Home 页随替换丢弃：若挂着启动结果槽，按 Home 的结果码 0 写入。
+            self.tabs[0] = Tab::new(view);
+            self.activate(0);
+        } else {
+            self.open_tab(view);
+        }
+        self.tabs[self.active].on_close = done;
     }
     /// 转交的比较与某个已打开标签页的两侧路径相同（同一文件对、同左右顺序）时激活
     /// 该页而不再开新页，并在下一帧按 Options › Disk Changes 检查两侧是否已在磁盘上

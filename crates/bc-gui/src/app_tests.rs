@@ -418,7 +418,8 @@ fn handed_off_comparisons_open_new_tabs_and_report_when_closed() {
     let (tx, inbox) = channel();
     app.attach_remote(&ctx, inbox);
     run(&ctx, &mut app, vec![]);
-    // 监听线程投递：每个请求开一个新标签页（与 Home 打开比较同一路由）。
+    // 监听线程投递：第一个请求替换唯一的 Home 页，之后每个请求开一个新标签页
+    // （与 Home 打开比较同一路由）。
     assert!(tx.send(open(&dirs, done(&outcomes))).is_ok());
     assert!(tx.send(open(&swapped, None)).is_ok());
     // 无路径的转交只提到前台，不开页；等待方立即得到 Closed。
@@ -432,11 +433,14 @@ fn handed_off_comparisons_open_new_tabs_and_report_when_closed() {
         })
         .is_ok());
     app.poll_remote(&ctx);
-    assert_eq!(app.tab_count(), 3);
+    assert_eq!(app.tab_count(), 2);
+    assert!(matches!(app.tabs[0].view, View::FolderCompare(_)));
     assert!(matches!(app.tabs[1].view, View::FolderCompare(_)));
-    assert!(matches!(app.tabs[2].view, View::FolderCompare(_)));
-    assert_eq!(app.active_tab(), 2);
+    assert_eq!(app.active_tab(), 1);
     assert_eq!(*outcomes.lock().unwrap(), vec![Outcome::Closed(0)]);
+    // 重新插回 Home 页，下面关页不会关到最后一页而退出。
+    app.go_home();
+    assert_eq!(app.tab_count(), 3);
     run(&ctx, &mut app, vec![]);
 
     // 关闭被等待的那一页才通知等待方。
@@ -501,10 +505,11 @@ fn handing_off_an_already_open_comparison_reuses_its_tab() {
     run(&ctx, &mut app, vec![]);
     assert!(tx.send(open(l.clone(), r.clone(), done("first"))).is_ok());
     app.poll_remote(&ctx);
-    assert_eq!(app.tab_count(), 2);
+    // 唯一的 Home 页被替换。
+    assert_eq!(app.tab_count(), 1);
     run(&ctx, &mut app, vec![]);
 
-    // 回到 Home 后再次转交同一对（写法不同：`..` 绕路、Windows 上大小写不同）：激活原页，不开新页。
+    // 回到 Home（重新插回首位）后再次转交同一对（写法不同：`..` 绕路、Windows 上大小写不同）：激活原页，不开新页。
     app.go_home();
     assert_eq!(app.active_tab(), 0);
     let detour = root.join("l").join("..").join("r");
@@ -690,8 +695,10 @@ fn handed_off_merges_open_tabs_and_answer_with_the_merge_result() {
     run(&ctx, &mut app, vec![]);
     assert!(tx.send(request(&launch, done(&outcomes))).is_ok());
     app.poll_remote(&ctx);
-    assert_eq!(app.tab_count(), 2);
+    // 唯一的 Home 页被替换；插回 Home 后合并页在下标 1。
+    assert_eq!(app.tab_count(), 1);
     assert!(matches!(app.active_view(), View::TextMerge(_)));
+    app.go_home();
     run(&ctx, &mut app, vec![]);
     // 用户不保存就关：等待方得到 101（合并输出未写出）。
     let View::TextMerge(merge) = &mut app.tabs[1].view else {
@@ -705,6 +712,7 @@ fn handed_off_merges_open_tabs_and_answer_with_the_merge_result() {
     // 解决冲突并保存后关：0。
     assert!(tx.send(request(&launch, done(&outcomes))).is_ok());
     app.poll_remote(&ctx);
+    app.go_home();
     let View::TextMerge(merge) = &mut app.tabs[1].view else {
         unreachable!()
     };
@@ -784,8 +792,10 @@ fn table_merge_launch_and_hand_off_report_result_codes() {
     run(&ctx, &mut app, vec![]);
     assert!(tx.send(request(&f.launch)).is_ok());
     app.poll_remote(&ctx);
-    assert_eq!(app.tab_count(), 2);
+    // 唯一的 Home 页被替换；插回 Home 后合并页在下标 1。
+    assert_eq!(app.tab_count(), 1);
     assert!(matches!(app.active_view(), View::TableMerge(_)));
+    app.go_home();
     run(&ctx, &mut app, vec![]);
     app.remove_tab(&ctx, 1);
     assert_eq!(*outcomes.lock().unwrap(), vec![Outcome::Closed(101)]);
@@ -793,6 +803,7 @@ fn table_merge_launch_and_hand_off_report_result_codes() {
 
     assert!(tx.send(request(&f.launch)).is_ok());
     app.poll_remote(&ctx);
+    app.go_home();
     run(&ctx, &mut app, vec![]);
     let View::TableMerge(merge) = &mut app.tabs[1].view else {
         unreachable!()
@@ -848,6 +859,51 @@ fn escape_closes_tabs_one_at_a_time_then_exits() {
     // 关掉最后一页即退出进程。
     esc(&ctx, &mut app);
     assert!(app.exit_confirmed);
+}
+
+/// Finder / P4V 经 odoc 拉起本进程：先以 Home 启动，转交的比较替换这唯一的 Home 页，
+/// 于是只看一个 diff 时 Esc 一次就退出；已有别的标签页时仍追加新页。
+#[test]
+fn a_handoff_replaces_a_lone_home_tab_so_one_escape_exits() {
+    use crate::remote::{channel, RemoteOpen};
+    let root = std::env::temp_dir().join(format!("matcha-app-lone-home-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let (l, r) = (root.join("l.txt"), root.join("r.txt"));
+    std::fs::write(&l, "a\n").unwrap();
+    std::fs::write(&r, "b\n").unwrap();
+    let open = |left: &PathBuf, right: &PathBuf| RemoteOpen {
+        left: Some(left.clone()),
+        right: Some(right.clone()),
+        merge: None,
+        session: None,
+        done: None,
+    };
+
+    let ctx = egui::Context::default();
+    let mut app = home_app();
+    // 启动页挂着进程结果槽：被替换时按 Home 的结果码 0 写入。
+    let slot: crate::remote::ResultSlot = Default::default();
+    app.watch_launch(slot.clone(), false);
+    let (tx, inbox) = channel();
+    app.attach_remote(&ctx, inbox);
+    run(&ctx, &mut app, vec![]);
+    assert!(tx.send(open(&l, &r)).is_ok());
+    app.poll_remote(&ctx);
+    assert_eq!((app.tab_count(), app.active_tab()), (1, 0));
+    assert!(matches!(app.active_view(), View::TextCompare(_)));
+    assert_eq!(*slot.lock().unwrap(), Some(0));
+
+    // 再来一个比较：已不是唯一的 Home 页，追加新页。
+    assert!(tx.send(open(&r, &l)).is_ok());
+    app.poll_remote(&ctx);
+    assert_eq!((app.tab_count(), app.active_tab()), (2, 1));
+    esc(&ctx, &mut app);
+    assert_eq!(app.tab_count(), 1);
+    assert!(!app.exit_confirmed);
+    // 只剩一个 diff：Esc 一次即退出。
+    esc(&ctx, &mut app);
+    assert!(app.exit_confirmed);
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

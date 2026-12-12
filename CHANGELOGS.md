@@ -4,6 +4,8 @@
 
 ## 2026-12-12
 
+- **只看一个 diff 时按一次 Esc 就退出**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：从 P4V、Finder“打开方式”或 `open -a` 打开比较时，Matcha 先以主页（Home）启动，比较再作为第二个标签页打开，于是 Esc 先关掉比较、要再按一次才能关掉 Home 退出。现在转交来的比较（以及合并、按名打开的会话）到达时，如果窗口里只有一个 Home 页，就直接替换它，只看一个 diff 时 Esc 一次即退出。已经开着其他标签页时照旧追加新页，Esc 仍然一次只关一页。
+
 - **macOS：Options › Logging 可改日志文件位置和大小上限，页面按分组重排**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：Logging 页改成与 P4V Preferences › Logging 相同的布局——“Logging to a file”分组框里依次是 **Enable launch logging to file**、**Name**（日志文件，可直接输入或用 **Select...** 选，默认 `~/Library/Logs/Matcha/launch.log`）、**Size**（KB，默认 256，可填 1–102400，超过后下一次写入从头写）；去掉了上一版的 **Show in Finder** 按钮。改动仍在 OK / Apply 后立即生效、不用重启；相对路径或文件夹会提示错误。
 
 ## 2026-12-11

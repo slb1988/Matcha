@@ -34,6 +34,10 @@
   （P4V 会重写同名临时文件）。左右互换、合并与按名打开已保存会话仍开新页。等待型调用
   （`matcha-compc`）复用标签页时，与先前的等待方一起在该页关闭时得到通知。
   代码：`app.rs` 的 `reuse_comparison` / `same_file_key`；测试 `handing_off_an_already_open_comparison_reuses_its_tab`。
+- **转交替换唯一的 Home 页**：转交来的比较 / 合并 / 已保存会话到达时，若窗口里只有一个 Home 页
+  （Finder / P4V 经 odoc 冷启动时先以 Home 起窗，或常驻实例空闲在 Home），直接用它替换该页而不是追加；
+  于是只看一个 diff 时 Esc 一次即关页退出，不必再关一次 Home。已有其他标签页时照旧追加新页。
+  代码：`app.rs` 的 `open_handoff`；测试 `a_handoff_replaces_a_lone_home_tab_so_one_escape_exits`。
 - **macOS 打开文档事件**：P4V（Diff Application 不论填 `/Applications/Matcha.app` 还是其中的
   `Contents/MacOS/matcha`，实测都执行 `/usr/bin/open -a /Applications/Matcha.app <%1> <%2>`）、Finder
   “打开方式”、`open -a Matcha a b` 都不走命令行参数，而是由 LaunchServices 发 odoc Apple Event。
@@ -42,7 +46,7 @@
   `applicationWillFinishLaunching` 接管 odoc。**两个文件不在同一目录时系统拆成两个单文件 odoc**
   （P4V 的 depot 临时文件与工作区文件必然如此，实测相隔 13–180 ms）：单文件事件先记下，3 秒内的下一个
   单文件事件与它配成左右一对（先到为左）；一次带多个文件的事件直接交出。凑齐的文件按位置参数走单实例
-  转交同一路径（两个 = 比较，三/四个 = 合并），冷启动与已运行都开新标签页；odoc 不等待合并结果。
+  转交同一路径（两个 = 比较，三/四个 = 合并），冷启动与已运行都开比较标签页（冷启动时替换启动的 Home 页）；odoc 不等待合并结果。
   诊断：每次启动的命令行参数与收到的 odoc 记到 `~/Library/Logs/Matcha/launch.log`（默认位置，超过 256 KB 从头写），
   开关、位置与大小见下条“启动诊断日志”。
   代码：`apps/bcompare/src/mac_open.rs`（`Pairing`、`trace`）、`main.rs` 的 `open_documents`、`tools/xtask` 的
