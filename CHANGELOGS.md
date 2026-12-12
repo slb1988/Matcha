@@ -2,6 +2,10 @@
 
 本文件记录 Matcha 的用户可感知变动（功能、行为、修复）。每次变动追加一条，最新在最上。
 
+## 2026-12-13
+
+- **macOS：修复文件夹复制 / 同步与重命名的三处问题**（[`docs/features/folder-compare-sync.md`](docs/features/folder-compare-sync.md)）：① 复制或同步文件夹并保留时间时，给目录设置修改时间会报 “Is a directory” 而失败，现在目录与文件一样保留时间（只读文件也能设时间）；② 在默认不区分大小写的 APFS 上，只改大小写的重命名（`lower.txt` → `LOWER.txt`）被误判为“目标已存在”而拒绝，现在照常改名，目标确是另一个文件时才拒绝；③ Attrib 设置只读、或覆盖 / 删除前清除只读时，旧的权限位会盖掉只读开关，导致只读设不上也清不掉，现在只读开关决定写权限，其余权限位保持不变。Windows 行为不变。同时让测试在 mac 上全部通过：Explorer 右键菜单的并发测试只在 Windows 上跑（mac 无此菜单），菜单标签测试改用跨平台路径，文件夹 golden 语料里依赖 Windows 隐藏 / 存档属性的 2 个用例只在 Windows 上跑。
+
 ## 2026-12-12
 
 - **只看一个 diff 时按一次 Esc 就退出**（[`docs/features/gui-shell.md`](docs/features/gui-shell.md)）：从 P4V、Finder“打开方式”或 `open -a` 打开比较时，Matcha 先以主页（Home）启动，比较再作为第二个标签页打开，于是 Esc 先关掉比较、要再按一次才能关掉 Home 退出。现在转交来的比较（以及合并、按名打开的会话）到达时，如果窗口里只有一个 Home 页，就直接替换它，只看一个 diff 时 Esc 一次即退出。已经开着其他标签页时照旧追加新页，Esc 仍然一次只关一页。

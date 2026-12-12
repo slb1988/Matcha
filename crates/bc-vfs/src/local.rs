@@ -49,14 +49,21 @@ pub(crate) fn local(path: &VfsPath) -> VfsResult<PathBuf> {
         .ok_or(VfsError::Unsupported("non-local path"))
 }
 
+/// A handle that can change `path`'s timestamps, for files and directories alike.
 fn open_metadata(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
-    options.write(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        options.access_mode(0x100).custom_flags(0x02000000); // FILE_WRITE_ATTRIBUTES, BACKUP_SEMANTICS
+        options
+            .write(true)
+            .access_mode(0x100) // FILE_WRITE_ATTRIBUTES
+            .custom_flags(0x02000000); // FILE_FLAG_BACKUP_SEMANTICS
     }
+    // `futimens` needs ownership, not write access: a read-only descriptor also works for
+    // directories (which cannot be opened for writing) and for read-only files.
+    #[cfg(not(windows))]
+    options.read(true);
     options.open(path)
 }
 
@@ -506,7 +513,16 @@ impl Vfs for LocalFs {
             if attrs.hidden || attrs.system || attrs.archive {
                 return Err(VfsError::Unsupported("DOS attributes"));
             }
+            // `readonly` decides the write bits; `unix_mode` keeps the rest. Callers flip
+            // `readonly` on attributes they read earlier, so the stale mode must not win.
             if let Some(mode) = attrs.unix_mode {
+                let mode = if attrs.readonly {
+                    mode & !0o222
+                } else if mode & 0o222 == 0 {
+                    mode | 0o200
+                } else {
+                    mode
+                };
                 fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
             } else if attrs.readonly {
                 let mut p = fs::metadata(&path)?.permissions();

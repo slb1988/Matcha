@@ -137,6 +137,20 @@ pub(crate) fn metadata_optional(vfs: &VfsManager, path: &VfsPath) -> VfsResult<O
         Err(e) => Err(e),
     }
 }
+/// Whether two local paths name the same file-system object (not merely equal contents).
+fn same_object(a: &std::path::Path, b: &std::path::Path) -> std::io::Result<bool> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (a, b) = (std::fs::symlink_metadata(a)?, std::fs::symlink_metadata(b)?);
+        Ok(a.dev() == b.dev() && a.ino() == b.ino())
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(std::fs::canonicalize(a)? == std::fs::canonicalize(b)?)
+    }
+}
+
 fn same_snapshot(expected: Option<&VfsEntry>, actual: Option<&VfsEntry>) -> bool {
     match (expected, actual) {
         (None, None) => true,
@@ -306,7 +320,13 @@ pub fn execute(
                     item.target_entry = actual;
                     if item.action == OpAction::Rename {
                         if let Some(source) = &item.source {
-                            if path_key(&source.path) == path_key(&dest.path) {
+                            // Spellings that differ only in case: on a case-insensitive
+                            // volume (Windows, default APFS) the destination "exists" because
+                            // it is the source itself, and the rename must go ahead.
+                            if path_key(&source.path).to_lowercase()
+                                == path_key(&dest.path).to_lowercase()
+                                && item.target_entry.is_some()
+                            {
                                 let from = source
                                     .path
                                     .to_local_path()
@@ -315,7 +335,7 @@ pub fn execute(
                                     .path
                                     .to_local_path()
                                     .ok_or(VfsError::Unsupported("non-local case rename"))?;
-                                if std::fs::canonicalize(from)? != std::fs::canonicalize(to)? {
+                                if !same_object(&from, &to)? {
                                     return Err(VfsError::Other(
                                         "case rename would replace another file".into(),
                                     ));

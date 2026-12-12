@@ -283,7 +283,8 @@ mod tests {
 
     fn file_left(name: &str) -> Left {
         Left {
-            path: PathBuf::from(format!(r"C:\work\{name}")),
+            // Built with `join` so the file name is the last component on every platform.
+            path: PathBuf::from("work").join(name),
             class: Class::File,
         }
     }

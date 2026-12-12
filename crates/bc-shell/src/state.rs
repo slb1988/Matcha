@@ -322,6 +322,9 @@ mod tests {
         let _ = fs::remove_dir_all(state.path());
     }
 
+    // Exclusivity rests on the Windows share-mode lock; elsewhere there is no Explorer menu
+    // and `lock_file` is deliberately not exclusive (see there).
+    #[cfg(windows)]
     #[test]
     fn concurrent_takers_get_the_left_exactly_once() {
         let state = Arc::new(temp_state("race"));

@@ -387,8 +387,24 @@ fn golden_directory_statuses_and_structure() {
     let mut matches = 0;
     let mut errors = Vec::new();
     let mut folders = 0;
+    let mut skipped = 0;
     for case in &cases {
         let manifest = parse_xml(&fs::read_to_string(case.join("case.xml")).unwrap()).unwrap();
+        // The corpus was captured on Windows; DOS attributes (hidden/system/archive) have no
+        // counterpart on other platforms, so those cases only run where they can be set up.
+        if !cfg!(windows)
+            && manifest
+                .children
+                .iter()
+                .any(|file| file.attr("attrs").contains(['h', 's', 'a']))
+        {
+            eprintln!(
+                "golden.dir: {} needs DOS attributes; skipped",
+                manifest.attr("name")
+            );
+            skipped += 1;
+            continue;
+        }
         let expected = report_rows(
             &parse_xml(&fs::read_to_string(case.join("expected.xml")).unwrap()).unwrap(),
         )
@@ -427,8 +443,8 @@ fn golden_directory_statuses_and_structure() {
         }
     }
     println!(
-        "golden.dir.cases={}; rows={total}; matched={matches}; overall_pct={:.6}; folder_rows={folders}; known_diffs=0",
-        cases.len(),
+        "golden.dir.cases={}; skipped={skipped}; rows={total}; matched={matches}; overall_pct={:.6}; folder_rows={folders}; known_diffs=0",
+        cases.len() - skipped,
         matches as f64 / total as f64 * 100.0
     );
     assert!(errors.is_empty(), "{}", errors.join("\n"));
