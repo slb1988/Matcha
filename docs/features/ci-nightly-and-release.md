@@ -1,12 +1,12 @@
 # CI：每日构建与正式发布（GitHub Actions）
 
-> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；GitHub 上首次运行待验证）（2026-12-13 更新）
+> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；GitHub 上 Windows 全流程待验证）（2026-12-13 更新；首次运行：mac 通过，Windows 暴露 2 个测试路径问题已修）
 
 ## 功能简介
 
 - **nightly**（`.github/workflows/nightly.yml`）：每天北京时间 03:00 检查 master；自上次成功的 nightly 以来有新提交才构建，否则跳过。Actions 页面 **Run workflow** 可手动触发（手动时总是构建）。产物放在该次运行的 **Artifacts** 里，保留 14 天；不打 tag、不建 Release。
 - **release**（`.github/workflows/release.yml`）：只能手动触发。输入版本号和提交，构建两个平台，打注解 tag `v<版本>`，直接创建**公开**的 GitHub Release。
-- 两者共用 `.github/workflows/build.yml`：每个平台先跑 `cargo test --workspace --locked`（**测试不过就不打包**），再 `cargo xtask dist`（release 构建），把发行目录压成 zip 上传。
+- 两者共用 `.github/workflows/build.yml`：每个平台先跑 `cargo test --workspace --locked --no-fail-fast`（一次列出全部失败；**测试不过就不打包**），再 `cargo xtask dist`（release 构建），把发行目录压成 zip 上传。zip 以 `archive: false` 原样上传，Artifacts 里每项的名字就是 zip 文件名，下载即得 zip（不是 zip 套 zip）。
 
 | 平台 | runner | 包内容 |
 |---|---|---|

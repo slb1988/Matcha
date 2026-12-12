@@ -40,7 +40,7 @@ jobs:
       sha: ${{ steps.check.outputs.sha }}
       tag: ${{ steps.check.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: master
           fetch-depth: 0
@@ -99,14 +99,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v4
+      # 本次运行的全部 artifact：两个 zip（未再压缩）+ Windows 散件。
+      - uses: actions/download-artifact@v8
         with:
-          pattern: release-*
           path: assets
           merge-multiple: true
 

@@ -34,7 +34,7 @@
 | [saved-sessions.md](saved-sessions.md) | 命名会话：Save Session / Save Session As、Home「Saved」、`matcha "<会话名>"` | 已实现（单元测试 + app 流程测试） | `bc-session`、`bc-gui` |
 | [disk-change-reload.md](disk-change-reload.md) | 文件在外部被修改后弹框询问重载 / 自动重载（Options › Tweaks） | 已实现（单元 + 集成 + app 流程测试 + 真实窗口手动确认） | `bc-gui`、`bc-session`、`bc-engine-text` |
 | [resizable-splitters.md](resizable-splitters.md) | 窗格分隔线可拖动（左右 / 上下），位置写盘、重启保持 | 已实现（单元测试 + 快照对比） | `bc-gui` |
-| [ci-nightly-and-release.md](ci-nightly-and-release.md) | GitHub Actions：每日构建 Windows + macOS 包，按指令把指定提交发布为正式 Release | 已实现（本地静态检查 + 打包验证；GitHub 首次运行待验证） | `.github/workflows`、`tools/xtask` |
+| [ci-nightly-and-release.md](ci-nightly-and-release.md) | GitHub Actions：每日构建 Windows + macOS 包，按指令把指定提交发布为正式 Release | 已实现（本地静态检查 + 打包验证；GitHub 上 mac 已跑通，Windows 全流程待验证） | `.github/workflows`、`tools/xtask` |
 | [gui-shell.md](gui-shell.md) | GUI 外壳与各视图架构（FR-G1） | 已实现（视图群落地；visual-parity 已归档：结构对齐参考、样式走设计系统） | `bc-gui` |
 
 > 状态列随开发推进更新；打开任一文档前先看它顶部的"状态"小节是否仍与代码一致。
