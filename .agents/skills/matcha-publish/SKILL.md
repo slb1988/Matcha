@@ -46,6 +46,8 @@ cargo xtask dist
 
 ## GitHub：先确定发布什么，再写入远端
 
+**另一条路：CI 发布（Windows + macOS 两个包）。** 用户说“用 CI 发布”或“把 <提交> 发布成 v<版本>”时，运行 `gh workflow run release.yml -f version=<版本> -f ref=<提交>`（可加 `-f notes="$(cat <说明文件>)"`），再用 `gh run watch` 跟到结束、报告 Release URL。版本必须等于该提交 `Cargo.toml` 的版本，发布后回本地升版并提交。同一个版本不要再跑下面的 `publish.ps1`。详见 [docs/features/ci-nightly-and-release.md](../../../docs/features/ci-nightly-and-release.md)。
+
 下例在仓库根目录运行；Windows 脚本策略受限时可用 `powershell -NoProfile -ExecutionPolicy Bypass` 启动当前流程。分步检查退出码；跨工具调用要保留同一组已确认的版本、SHA 和说明。只要预演时止于 `-DryRun`，不为通过检查而推送。
 
 ### 1. 固定版本、目标提交和比较基线

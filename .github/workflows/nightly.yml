@@ -1,0 +1,68 @@
+# 每日构建：北京时间 03:00 检查 master，自上次成功的 nightly 以来有新提交才构建；
+# 也可在 Actions 页面手动 Run workflow（手动时总是构建）。
+# 产物只放 Actions artifact（保留 14 天），不打 tag、不建 Release。
+# 文件名：matcha-<Cargo 版本>-nightly.<UTC 日期>.<短 SHA>-<平台>.zip；程序内显示的版本仍是 Cargo 版本。
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # UTC 19:00 = 北京时间 03:00
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.decide.outputs.build }}
+      label: ${{ steps.decide.outputs.label }}
+    steps:
+      - name: Decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          short=${GITHUB_SHA:0:7}
+          echo "label=nightly.$(date -u +%Y%m%d).$short" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(gh run list --workflow nightly.yml --branch "$GITHUB_REF_NAME" --status success \
+                   --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [[ "$last" == "$GITHUB_SHA" ]]; then
+            echo "No new commits since the last successful nightly ($short); skipping." >> "$GITHUB_STEP_SUMMARY"
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ github.sha }}
+      label: ${{ needs.check.outputs.label }}
+      artifact-prefix: ${{ needs.check.outputs.label }}
+      retention-days: 14
+
+  summary:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          {
+            echo "### Nightly ${{ needs.check.outputs.label }}"
+            echo
+            echo "Artifacts are kept for 14 days. Download from the **Artifacts** section of this run."
+            echo "To publish this commit as a release: \`gh workflow run release.yml -f version=<x.y.z> -f ref=${GITHUB_SHA:0:7}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

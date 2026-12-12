@@ -1,0 +1,110 @@
+# 可复用的双平台构建：nightly.yml 和 release.yml 都调用它。
+# 每个平台：测试 → cargo xtask dist（release）→ 把发行目录压成 zip → 上传为 artifact。
+# zip 内顶层是发行目录本身（与 publish.ps1 的 Compress-Archive 一致）；macOS 用 ditto 压缩，
+# 保留 Matcha.app 的可执行权限和 bin/ 下的符号链接。
+name: build
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: 要构建的提交（完整 SHA）
+        required: true
+        type: string
+      label:
+        description: 插在版本号后的标签，如 nightly.20261212.abc1234；正式版留空
+        required: false
+        type: string
+        default: ""
+      artifact-prefix:
+        description: artifact 名前缀，调用方据此下载
+        required: true
+        type: string
+      retention-days:
+        description: artifact 保留天数
+        required: false
+        type: number
+        default: 14
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: macos-latest
+            platform: macos-aarch64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Assemble distribution
+        id: dist
+        shell: bash
+        env:
+          LABEL: ${{ inputs.label }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          dist=$(cargo xtask dist | tail -n 1)
+          dist=${dist//\\//}                           # Windows prints D:\a\...; use / throughout
+          name=$(basename "$dist")                       # matcha-<ver>-<platform>
+          expected_suffix="-$PLATFORM"
+          [[ "$name" == *"$expected_suffix" ]] || { echo "unexpected dist dir: $name" >&2; exit 1; }
+          version=${name#matcha-}; version=${version%"$expected_suffix"}
+          if [[ -n "$LABEL" ]]; then zip="matcha-$version-$LABEL-$PLATFORM.zip"; else zip="$name.zip"; fi
+          {
+            echo "dir=$dist"
+            echo "version=$version"
+            echo "zip=$zip"
+          } >> "$GITHUB_OUTPUT"
+          ls -la "$dist"
+
+      - name: Zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dist = '${{ steps.dist.outputs.dir }}'
+          Compress-Archive -Path $dist -DestinationPath '${{ steps.dist.outputs.zip }}' -CompressionLevel Optimal
+
+      - name: Zip (macOS)
+        if: runner.os == 'macOS'
+        run: ditto -c -k --norsrc --noextattr --noacl --keepParent "${{ steps.dist.outputs.dir }}" "${{ steps.dist.outputs.zip }}"
+
+      - name: Upload zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-prefix }}-${{ matrix.platform }}
+          path: ${{ steps.dist.outputs.zip }}
+          compression-level: 0
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: error
+
+      # 正式版沿用以往 Release 的做法，Windows 另附散件（matcha.exe 等）方便直接下载。
+      - name: Upload Windows loose files
+        if: runner.os == 'Windows' && inputs.label == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact-prefix }}-windows-files
+          path: ${{ steps.dist.outputs.dir }}
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: error

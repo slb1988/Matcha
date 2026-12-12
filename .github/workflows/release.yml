@@ -1,0 +1,164 @@
+# 正式发布：只能手动触发（Actions 页面 Run workflow，或
+#   gh workflow run release.yml -f version=0.1.4 -f ref=<提交>
+# ）。把 master 上的某个提交构建成 Windows + macOS 两个包，打注解 tag v<version>，
+# 直接创建公开的 GitHub Release。
+#
+# 守卫：version 必须是 x.y.z 且等于该提交 Cargo.toml 的 [workspace.package] version；
+# 提交必须在 master 上；同名 tag 不能已存在。任何一项不满足就失败，不写远端。
+# 发布后不会自动升版本号——回到本地把 Cargo.toml 和 matcha-publish/config.json 改到下一版并提交。
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 版本号 x.y.z（必须等于该提交 Cargo.toml 的版本）
+        required: true
+        type: string
+      ref:
+        description: 要发布的提交（SHA、短 SHA 或分支名；必须在 master 上）
+        required: false
+        type: string
+        default: master
+      notes:
+        description: 发布说明（Markdown）；留空则按上一正式版以来的提交标题生成
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.check.outputs.sha }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: master
+          fetch-depth: 0
+
+      - name: Validate version, commit and tag
+        id: check
+        env:
+          VERSION: ${{ inputs.version }}
+          REF: ${{ inputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "version must look like 1.2.3, got '$VERSION'"
+          sha=$(git rev-parse --verify --quiet "$REF^{commit}" ||
+                git rev-parse --verify --quiet "origin/$REF^{commit}") || fail "cannot resolve ref '$REF'"
+          git merge-base --is-ancestor "$sha" origin/master || fail "$sha is not on master"
+          cargo_version=$(awk '
+            /^\[workspace\.package\]/ { inside = 1; next }
+            /^\[/                    { inside = 0 }
+            inside && /^version *=/  { gsub(/"/, "", $3); print $3; exit }
+          ' <(git show "$sha:Cargo.toml"))
+          [[ "$cargo_version" == "$VERSION" ]] ||
+            fail "Cargo.toml at $sha says $cargo_version, not $VERSION; bump it on master first"
+          tag="v$VERSION"
+          set +e; git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; rc=$?; set -e
+          case $rc in
+            0) fail "tag $tag already exists" ;;
+            2) ;;
+            *) fail "cannot query remote tags (exit $rc)" ;;
+          esac
+          set +e; out=$(gh release view "$tag" 2>&1); rc=$?; set -e
+          if [[ $rc -eq 0 ]]; then fail "release $tag already exists"; fi
+          [[ "$out" == *"not found"* ]] || fail "cannot query releases: $out"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag from $sha" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: prepare
+    uses: ./.github/workflows/build.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+      artifact-prefix: release
+      retention-days: 3
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      SHA: ${{ needs.prepare.outputs.sha }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: assets
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          ls -la
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Release notes
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${NOTES//[[:space:]]/}" ]]; then
+            printf '%s\n' "$NOTES" > notes.md
+            exit 0
+          fi
+          prev=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
+          if [[ -n "$prev" ]] && git merge-base --is-ancestor "refs/tags/$prev" "$SHA"; then
+            count=$(git rev-list --count "$prev..$SHA")
+            {
+              echo "## 相较 $prev 的变化"
+              echo
+              git log --no-merges --pretty='- %s' "$prev..$SHA"
+              echo
+              echo "[查看全部 $count 个提交](https://github.com/$GH_REPO/compare/$prev...$TAG)"
+            } > notes.md
+          else
+            echo "Matcha $TAG" > notes.md
+          fi
+          cat notes.md
+
+      - name: Tag
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" -m "Matcha $TAG" "$SHA"
+          git push origin "refs/tags/$TAG"
+
+      - name: Create release
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --verify-tag --title "Matcha $TAG" --notes-file notes.md assets/*
+          url=$(gh release view "$TAG" --json url --jq .url)
+          {
+            echo "### Published $TAG"
+            echo
+            echo "$url"
+            echo
+            echo "Next: bump \`Cargo.toml\` and \`.agents/skills/matcha-publish/config.json\` to the next version on master."
+          } >> "$GITHUB_STEP_SUMMARY"
