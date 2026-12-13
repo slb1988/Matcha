@@ -1,6 +1,6 @@
 # CI：每日构建与正式发布（GitHub Actions）
 
-> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；release 工作流尚未实际运行）（2026-12-13 更新；GitHub 上 nightly 双平台已跑通：Windows 1110 个测试 / mac 全部通过，两个 zip 内容已核对；滚动发布到 `nightly` 预发布 Release 待首次运行验证）
+> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；release 工作流尚未实际运行）（2026-12-13 更新；GitHub 上 nightly 双平台已跑通：Windows 1110 个测试 / mac 全部通过，两个 zip 内容已核对；滚动发布到 `nightly` 预发布 Release 已跑通，固定链接下载的 mac 包校验和与符号链接均已核对）
 
 ## 功能简介
 
