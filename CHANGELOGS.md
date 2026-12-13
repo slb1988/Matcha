@@ -4,6 +4,8 @@
 
 ## 2026-12-13
 
+- **nightly 定时构建修复，并自动发布为固定名字的 `nightly` 预发布**（[`docs/features/ci-nightly-and-release.md`](docs/features/ci-nightly-and-release.md)）：原定 UTC 19:00 整点的定时任务一次都没触发（GitHub 整点负载高时会丢弃定时任务），改为北京时间 03:23，05:23 再补跑一次（前一次已成功就跳过）。构建通过后不再只放 Artifacts，而是滚动更新同一个 GitHub 预发布 Release：tag 和名字统一为 `nightly`（标题 Matcha Nightly），文件固定为 `matcha-nightly-windows-x86_64.zip` / `matcha-nightly-macos-aarch64.zip` + `SHA256SUMS.txt`，下载链接长期不变；版本、提交和构建时间写在说明里。nightly 不标 Latest，正式版不受影响。
+
 - **仓库管理（无功能变化）**：首次在 GitHub 的 Windows 机器上跑测试，发现 Options › Logging 的两个测试写死了 `/tmp/...`（Windows 上不算完整路径），改用系统临时目录；CI 测试改为 `--no-fail-fast` 一次列出全部失败；nightly / release 的 zip 改为原样上传，Artifacts 里下载即得 zip，不再是 zip 套 zip；各 action 升到 Node 24 版本，消除弃用警告。
 
 - **GitHub Actions 每日构建与一键发布 Windows + macOS 包**（[`docs/features/ci-nightly-and-release.md`](docs/features/ci-nightly-and-release.md)）：新增 nightly 工作流，每天北京时间 03:00 检查 master，有新提交才在 GitHub 机器上跑全部测试并打出 `matcha-<版本>-nightly.<日期>.<短SHA>-windows-x86_64.zip` / `-macos-aarch64.zip`，放在运行的 Artifacts 里保留 14 天，也可手动触发。新增 release 工作流，只能手动触发：`gh workflow run release.yml -f version=0.1.4 -f ref=<提交>` 把 master 上的指定提交构建成两个平台的包，打 tag `v0.1.4` 并直接创建公开 Release（附 `SHA256SUMS.txt`）；版本号必须与该提交 `Cargo.toml` 一致、tag 不能已存在，否则不写远端。macOS 包未签名，首次打开需在“隐私与安全性”里放行。

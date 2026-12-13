@@ -1,12 +1,15 @@
-# 每日构建：北京时间 03:00 检查 master，自上次成功的 nightly 以来有新提交才构建；
-# 也可在 Actions 页面手动 Run workflow（手动时总是构建）。
-# 产物只放 Actions artifact（保留 14 天），不打 tag、不建 Release。
-# 文件名：matcha-<Cargo 版本>-nightly.<UTC 日期>.<短 SHA>-<平台>.zip；程序内显示的版本仍是 Cargo 版本。
+# 每日构建：北京时间 03:23 检查 master（05:23 再补一次，防 GitHub 丢弃定时任务），
+# 自上次成功的 nightly 以来有新提交才构建；也可在 Actions 页面手动 Run workflow（手动时总是构建）。
+# 构建通过后滚动更新同一个预发布 Release：tag 固定为 nightly，标题 “Matcha Nightly”，
+# 资产名固定为 matcha-nightly-<平台>.zip（下载链接长期不变），旧的 nightly 会被替换。
+# 本次运行的 Artifacts 里另有带日期和短 SHA 的同款 zip，保留 14 天，便于追溯。
 name: nightly
 
 on:
   schedule:
-    - cron: "0 19 * * *" # UTC 19:00 = 北京时间 03:00
+    # 避开整点：GitHub 在整点负载最高，定时任务可能被延迟甚至丢弃。
+    - cron: "23 19 * * *" # UTC 19:23 = 北京时间 03:23
+    - cron: "23 21 * * *" # 补跑：前一次已成功时直接跳过
   workflow_dispatch:
 
 permissions:
@@ -55,14 +58,73 @@ jobs:
       artifact-prefix: ${{ needs.check.outputs.label }}
       retention-days: 14
 
-  summary:
+  publish:
     needs: [check, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: ${{ needs.check.outputs.label }}
+      TAG: nightly
     steps:
-      - run: |
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Rename to fixed names
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          ls -la
+          shopt -s nullglob
+          zips=(*.zip)
+          [[ ${#zips[@]} -eq 2 ]] || { echo "::error::expected 2 zips, got ${#zips[@]}"; exit 1; }
+          for f in "${zips[@]}"; do
+            platform=${f#*"-$LABEL-"}                   # windows-x86_64.zip
+            [[ "$platform" != "$f" ]] || { echo "::error::unexpected zip name: $f"; exit 1; }
+            mv -- "$f" "matcha-nightly-$platform"
+          done
+          sha256sum -- *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Release notes
+        run: |
+          set -euo pipefail
+          version=$(gh api "repos/$GH_REPO/contents/Cargo.toml?ref=$GITHUB_SHA" --jq .content | base64 -d |
+            awk '/^\[workspace\.package\]/ { inside = 1; next }
+                 /^\[/                    { inside = 0 }
+                 inside && /^version *=/  { gsub(/"/, "", $3); print $3; exit }')
           {
-            echo "### Nightly ${{ needs.check.outputs.label }}"
+            echo "每日构建（未经人工验证），每次构建后替换本页的文件。"
             echo
-            echo "Artifacts are kept for 14 days. Download from the **Artifacts** section of this run."
+            echo "- 版本：\`$version\`（程序内显示的版本；下一个正式版之前的开发构建）"
+            echo "- 提交：[\`${GITHUB_SHA:0:7}\`](https://github.com/$GH_REPO/commit/$GITHUB_SHA)"
+            echo "- 构建：$(date -u '+%Y-%m-%d %H:%M UTC')，[运行记录](https://github.com/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
+            echo
+            echo "macOS 包未签名：首次打开需在“系统设置 › 隐私与安全性”里点“仍要打开”，或执行 \`xattr -dr com.apple.quarantine Matcha.app\`。"
+          } > notes.md
+          cat notes.md
+
+      # 先删旧 Release 和 tag，再在本次提交上重建，tag 始终指向最新 nightly。
+      - name: Replace nightly release
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --cleanup-tag --yes
+          fi
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/tags/$TAG"
+          fi
+          gh release create "$TAG" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "Matcha Nightly" --notes-file notes.md assets/*
+          url=$(gh release view "$TAG" --json url --jq .url)
+          {
+            echo "### Nightly $LABEL"
+            echo
+            echo "Published: $url"
+            echo
             echo "To publish this commit as a release: \`gh workflow run release.yml -f version=<x.y.z> -f ref=${GITHUB_SHA:0:7}\`"
           } >> "$GITHUB_STEP_SUMMARY"
