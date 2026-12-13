@@ -104,11 +104,19 @@ jobs:
           ref: ${{ needs.prepare.outputs.sha }}
           fetch-depth: 0
 
-      # 本次运行的全部 artifact：两个 zip（未再压缩）+ Windows 散件。
+      # 两个 zip 以 archive: false 原样上传，skip-decompress 保持 zip 不被自动解开；
+      # Windows 散件是普通 artifact，照常解开到同一目录。
       - uses: actions/download-artifact@v8
         with:
+          pattern: matcha-*.zip
           path: assets
           merge-multiple: true
+          skip-decompress: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-windows-files
+          path: assets
 
       - name: Checksums
         working-directory: assets

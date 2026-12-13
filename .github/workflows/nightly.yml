@@ -69,10 +69,13 @@ jobs:
       LABEL: ${{ needs.check.outputs.label }}
       TAG: nightly
     steps:
+      # zip 是以 archive: false 原样上传的；不加 skip-decompress 会被自动解开成目录。
       - uses: actions/download-artifact@v8
         with:
+          pattern: matcha-*.zip
           path: assets
           merge-multiple: true
+          skip-decompress: true
 
       - name: Rename to fixed names
         working-directory: assets

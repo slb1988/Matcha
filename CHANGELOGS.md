@@ -4,7 +4,7 @@
 
 ## 2026-12-13
 
-- **nightly 定时构建修复，并自动发布为固定名字的 `nightly` 预发布**（[`docs/features/ci-nightly-and-release.md`](docs/features/ci-nightly-and-release.md)）：原定 UTC 19:00 整点的定时任务一次都没触发（GitHub 整点负载高时会丢弃定时任务），改为北京时间 03:23，05:23 再补跑一次（前一次已成功就跳过）。构建通过后不再只放 Artifacts，而是滚动更新同一个 GitHub 预发布 Release：tag 和名字统一为 `nightly`（标题 Matcha Nightly），文件固定为 `matcha-nightly-windows-x86_64.zip` / `matcha-nightly-macos-aarch64.zip` + `SHA256SUMS.txt`，下载链接长期不变；版本、提交和构建时间写在说明里。nightly 不标 Latest，正式版不受影响。
+- **nightly 定时构建修复，并自动发布为固定名字的 `nightly` 预发布**（[`docs/features/ci-nightly-and-release.md`](docs/features/ci-nightly-and-release.md)）：原定 UTC 19:00 整点的定时任务一次都没触发（GitHub 整点负载高时会丢弃定时任务），改为北京时间 03:23，05:23 再补跑一次（前一次已成功就跳过）。构建通过后不再只放 Artifacts，而是滚动更新同一个 GitHub 预发布 Release：tag 和名字统一为 `nightly`（标题 Matcha Nightly），文件固定为 `matcha-nightly-windows-x86_64.zip` / `matcha-nightly-macos-aarch64.zip` + `SHA256SUMS.txt`，下载链接长期不变；版本、提交和构建时间写在说明里。nightly 不标 Latest，正式版不受影响。同时修复发布时下载 Artifacts 会把 zip 自动解开成目录、导致上传失败的问题（release 工作流同样受影响，一并修好）。
 
 - **仓库管理（无功能变化）**：首次在 GitHub 的 Windows 机器上跑测试，发现 Options › Logging 的两个测试写死了 `/tmp/...`（Windows 上不算完整路径），改用系统临时目录；CI 测试改为 `--no-fail-fast` 一次列出全部失败；nightly / release 的 zip 改为原样上传，Artifacts 里下载即得 zip，不再是 zip 套 zip；各 action 升到 Node 24 版本，消除弃用警告。
 

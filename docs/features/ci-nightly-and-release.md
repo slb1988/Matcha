@@ -6,7 +6,7 @@
 
 - **nightly**（`.github/workflows/nightly.yml`）：每天北京时间 03:23 检查 master（05:23 再补一次）；自上次成功的 nightly 以来有新提交才构建，否则跳过。Actions 页面 **Run workflow** 可手动触发（手动时总是构建）。构建通过后**滚动更新同一个预发布 Release**：tag 固定为 `nightly`、标题 **Matcha Nightly**，旧的 nightly 被替换，固定下载地址为 `https://github.com/slb1988/Matcha/releases/download/nightly/matcha-nightly-<平台>.zip`。该次运行的 **Artifacts** 里另有带日期和短 SHA 的同款 zip，保留 14 天，便于追溯。
 - **release**（`.github/workflows/release.yml`）：只能手动触发。输入版本号和提交，构建两个平台，打注解 tag `v<版本>`，直接创建**公开**的 GitHub Release。
-- 两者共用 `.github/workflows/build.yml`：每个平台先跑 `cargo test --workspace --locked --no-fail-fast`（一次列出全部失败；**测试不过就不打包**），再 `cargo xtask dist`（release 构建），把发行目录压成 zip 上传。zip 以 `archive: false` 原样上传，Artifacts 里每项的名字就是 zip 文件名，下载即得 zip（不是 zip 套 zip）。
+- 两者共用 `.github/workflows/build.yml`：每个平台先跑 `cargo test --workspace --locked --no-fail-fast`（一次列出全部失败；**测试不过就不打包**），再 `cargo xtask dist`（release 构建），把发行目录压成 zip 上传。zip 以 `archive: false` 原样上传，Artifacts 里每项的名字就是 zip 文件名，下载即得 zip（不是 zip 套 zip）。发布 job 用 `download-artifact` 取回时必须加 `skip-decompress: true`，否则 zip 会被自动解开成目录。
 
 | 平台 | runner | 包内容 |
 |---|---|---|
