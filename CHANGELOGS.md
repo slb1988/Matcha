@@ -2,6 +2,10 @@
 
 本文件记录 Matcha 的用户可感知变动（功能、行为、修复）。每次变动追加一条，最新在最上。
 
+## 2026-12-18
+
+- **Windows 本地发布**：现在会自动覆盖安装到 `D:\Program Files\Matcha`（`matcha.exe` / `matcha.com` / `matcha-comp.exe` / `README.txt`）并做 SHA-256 核对，不再停在 `target/dist/` 或沙箱临时目录。单独运行 `cargo xtask dist` 仍只打包，不安装。
+
 ## 2026-12-13
 
 - **nightly 定时构建修复，并自动发布为固定名字的 `nightly` 预发布**（[`docs/features/ci-nightly-and-release.md`](docs/features/ci-nightly-and-release.md)）：原定 UTC 19:00 整点的定时任务一次都没触发（GitHub 整点负载高时会丢弃定时任务），改为北京时间 03:23，05:23 再补跑一次（前一次已成功就跳过）。构建通过后不再只放 Artifacts，而是滚动更新同一个 GitHub 预发布 Release：tag 和名字统一为 `nightly`（标题 Matcha Nightly），文件固定为 `matcha-nightly-windows-x86_64.zip` / `matcha-nightly-macos-aarch64.zip` + `SHA256SUMS.txt`，下载链接长期不变；版本、提交和构建时间写在说明里。nightly 不标 Latest，正式版不受影响。同时修复发布时下载 Artifacts 会把 zip 自动解开成目录、导致上传失败的问题（release 工作流同样受影响，一并修好）。
