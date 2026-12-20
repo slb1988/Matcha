@@ -875,9 +875,9 @@ fn thumbnail_and_scrollbar_scroll_mapping() {
     );
 }
 
-/// 状态栏加载时间格式对齐参考（`Load time: 0.05 seconds`）。
+/// 状态栏加载时间使用毫秒；超过一秒时才使用紧凑的秒格式。
 #[test]
-fn status_bar_load_time_in_seconds() {
+fn status_bar_load_time_uses_compact_units() {
     let dir = std::env::temp_dir().join(format!("matcha-hex-loadtime-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (lp, rp) = (dir.join("l.bin"), dir.join("r.bin"));
@@ -890,7 +890,11 @@ fn status_bar_load_time_in_seconds() {
         .iter()
         .find(|f| f.text.starts_with("Load time: "))
         .expect("加载时间字段");
-    assert!(load.text.ends_with(" seconds"), "{}", load.text);
+    assert!(
+        load.text.ends_with(" ms") || load.text.ends_with(" s"),
+        "{}",
+        load.text
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

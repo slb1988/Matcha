@@ -1377,7 +1377,7 @@ impl HexCompareView {
         ];
         if let Some(ms) = self.map.left.load_millis().or(self.map.right.load_millis()) {
             fields.push(StatusField::fixed(
-                format!("Load time: {:.2} seconds", ms as f64 / 1000.0),
+                format!("Load time: {}", statusbar::format_load_time_ms(ms)),
                 170.0,
             ));
         }

@@ -882,7 +882,7 @@ impl ChromeDemo {
                         },
                         StatusField::flexible("Same"),
                         StatusField::fixed("Insert", 90.0),
-                        StatusField::flexible("Load time: 0.00 seconds"),
+                        StatusField::flexible("Load time: 0 ms"),
                     ],
                 );
             });

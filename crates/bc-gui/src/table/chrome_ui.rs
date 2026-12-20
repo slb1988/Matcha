@@ -842,8 +842,10 @@ impl TableCompareView {
                 self.message.clone()
             } else {
                 format!(
-                    "Load time: {} seconds",
-                    (self.files[0].load_time + self.files[1].load_time).as_secs()
+                    "Load time: {}",
+                    statusbar::format_load_time_ms(
+                        (self.files[0].load_time + self.files[1].load_time).as_millis(),
+                    )
                 )
             };
             statusbar::show(

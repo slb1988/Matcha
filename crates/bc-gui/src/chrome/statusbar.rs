@@ -31,6 +31,18 @@ impl StatusField {
     }
 }
 
+/// Format a file loading duration for a status bar.
+///
+/// Keep sub-second timings visible in milliseconds; only values strictly above
+/// one second switch to the compact floating-point seconds form.
+pub fn format_load_time_ms(milliseconds: u128) -> String {
+    if milliseconds > 1_000 {
+        format!("{:.2} s", milliseconds as f64 / 1_000.0)
+    } else {
+        format!("{milliseconds} ms")
+    }
+}
+
 /// Draw recessed fields. Fixed widths stay stable while `None` fields stretch.
 ///
 /// The bar is at most [`STATUS_HEIGHT`](super::theme::STATUS_HEIGHT) tall and
@@ -120,5 +132,14 @@ mod tests {
             ),
             vec![100.0, 200.0, 200.0]
         );
+    }
+
+    #[test]
+    fn load_time_uses_milliseconds_until_over_one_second() {
+        assert_eq!(format_load_time_ms(0), "0 ms");
+        assert_eq!(format_load_time_ms(999), "999 ms");
+        assert_eq!(format_load_time_ms(1_000), "1000 ms");
+        assert_eq!(format_load_time_ms(1_001), "1.00 s");
+        assert_eq!(format_load_time_ms(1_234), "1.23 s");
     }
 }
