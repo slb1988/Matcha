@@ -5,6 +5,7 @@
     "remote":  "origin",
     "platform":  "windows-x86_64",
     "distRoot":  "target/dist",
+    "installDir":  "D:\\Program Files\\Matcha",
     "includeRawFiles":  true,
     "syncCargoVersion":  true
 }

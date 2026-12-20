@@ -7,6 +7,9 @@
 - **状态栏加载耗时不再把亚秒加载显示成 `0 s`**（[`docs/features/text-compare.md`](docs/features/text-compare.md)、[`docs/features/table-compare.md`](docs/features/table-compare.md)、[`docs/features/hex-compare.md`](docs/features/hex-compare.md)）：文本、表格与十六进制比较统一以 `Load time: N ms` 显示；总耗时超过 1000 ms 才切换为 `x.xx s`。此前文本和表格使用 `Duration::as_secs()`，直接丢弃了 1 秒以内的小数部分。
 
 - **加载耗时改为端到端计时**：计时起点是应用启动时收到参数（包括窗口初始化、字体安装、文件读取和后台比较），终点是首个完整可交互帧绘制完成；上一版只统计文件读取区间，所以缓存命中时仍可能显示 `0 ms`。
+## 2026-12-18
+
+- **Windows 本地发布**：现在会自动覆盖安装到 `D:\Program Files\Matcha`（`matcha.exe` / `matcha.com` / `matcha-comp.exe` / `README.txt`）并做 SHA-256 核对，不再停在 `target/dist/` 或沙箱临时目录。单独运行 `cargo xtask dist` 仍只打包，不安装。
 
 ## 2026-12-13
 

@@ -1,8 +1,8 @@
 ---
 name: matcha-publish
-description: Matcha 本地构建发布（macOS 自动更新 /Applications/Matcha.app，Windows 组装发行目录）；用户明确要求发布到 GitHub Releases 时，整理自上一正式版以来的中文变更说明，构建、按授权推送并核验发行包。
+description: Matcha 本地构建发布（macOS 自动更新 /Applications/Matcha.app，Windows 自动更新 D:\Program Files\Matcha）；用户明确要求发布到 GitHub Releases 时，整理自上一正式版以来的中文变更说明，构建、按授权推送并核验发行包。
 metadata:
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Matcha 发布
@@ -11,11 +11,11 @@ metadata:
 
 ## 本地：按当前平台执行，不做远程预检
 
-即使版本号或代码没有变化，也从本次构建取产物。不查 gh 登录、不检查上游、不运行 GitHub 发布脚本；只有用户另要 ZIP 时才压缩。完成后说明「未打 tag、未创建 GitHub Release」。
+即使版本号或代码没有变化，也从本次构建取产物。不查 gh 登录、不检查上游、不运行 GitHub 发布脚本；只有用户另要 ZIP 时才压缩。完成后说明「未打 tag、未创建 GitHub Release」。`cargo xtask dist` 的输出目录（含沙箱 `CARGO_TARGET_DIR`）只是中间组装结果，不能把只打包报告为已发布。
 
 ### macOS：自动安装到 /Applications
 
-每次本地发布都更新 `/Applications/Matcha.app`，无需再问是否覆盖。`dist` 只是组装目录，不能把只打包报告为已发布；只有用户明确要求「只打包、不安装」时才跳过安装。
+每次本地发布都更新 `/Applications/Matcha.app`，无需再问是否覆盖。只有用户明确要求「只打包、不安装」时才跳过安装。
 
 ```sh
 (
@@ -36,13 +36,36 @@ metadata:
 
 按安装位置报告版本。复制或比对失败时报告原因，不回退到 `~/Applications`，不自动提权或强退运行中的应用。
 
-### Windows：组装发行目录
+### Windows：自动安装到 D:\Program Files\Matcha
+
+每次本地发布都覆盖 `D:\Program Files\Matcha`（四个文件：`matcha.exe`、`matcha.com`、`matcha-comp.exe`、`README.txt`），无需再问是否覆盖。只有用户明确要求「只打包、不安装」时才跳过安装。安装路径见 `config.json` 的 `installDir`。
 
 ```powershell
-cargo xtask dist
+$ErrorActionPreference = 'Stop'
+$skill = '.agents/skills/matcha-publish'
+$cfg = Get-Content "$skill/config.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+$dst = [string]$cfg.installDir
+if ([string]::IsNullOrWhiteSpace($dst)) { $dst = 'D:\Program Files\Matcha' }
+$dist = (cargo xtask dist | Select-Object -Last 1).ToString().Trim()
+if (-not (Test-Path -LiteralPath $dist)) { throw "dist 目录不存在：$dist" }
+$names = @('matcha.exe', 'matcha.com', 'matcha-comp.exe', 'README.txt')
+foreach ($n in $names) {
+  if (-not (Test-Path -LiteralPath (Join-Path $dist $n))) { throw "缺少产物：$n" }
+}
+New-Item -ItemType Directory -Force -Path $dst | Out-Null
+foreach ($n in $names) {
+  Copy-Item -LiteralPath (Join-Path $dist $n) -Destination (Join-Path $dst $n) -Force
+}
+foreach ($n in $names) {
+  $a = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dist $n)
+  $b = Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dst $n)
+  if ($a.Hash -ne $b.Hash) { throw "安装后校验失败：$n" }
+}
+Get-ChildItem -Force -LiteralPath $dst | Format-Table Name, Length, LastWriteTime -AutoSize
+Write-Output "Installed $($cfg.version) -> $dst"
 ```
 
-列出 stdout 最后一行指向的目录，报告版本和四个文件：`matcha.exe`、`matcha.com`、`matcha-comp.exe`、`README.txt`。
+按安装位置报告版本与四个文件。复制或校验失败时报告原因（常见：目标文件被运行中的 Matcha 占用、无写权限），不改用其他目录，不自动提权或强退运行中的应用。
 
 ## GitHub：先确定发布什么，再写入远端
 
