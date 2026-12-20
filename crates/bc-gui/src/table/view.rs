@@ -121,6 +121,8 @@ pub struct TableCompareView {
     pub(super) states: Vec<Option<Importance>>,
     pub(super) summaries: Vec<Option<[bc_engine_table::map::TableStatistics; 3]>>,
     pub files: [FileInfo; 2],
+    /// 从应用收到比较参数到首个完整可交互帧的端到端耗时。
+    pub(crate) startup_load_time: Option<Duration>,
     pub(super) options: [ReadOptions; 2],
     pub(super) default_rules: TableRules,
     pub(super) left_source: bool,
@@ -193,6 +195,7 @@ impl TableCompareView {
             states: Vec::new(),
             summaries: Vec::new(),
             files: Default::default(),
+            startup_load_time: None,
             options: Default::default(),
             default_rules: Default::default(),
             left_source: true,
@@ -325,6 +328,9 @@ impl TableCompareView {
             && self.held_output.is_none()
             && self.edited_at.is_none()
             && self.pair.as_ref().is_some_and(|p| !p.map.is_stale())
+    }
+    pub(crate) fn set_startup_load_time(&mut self, duration: Duration) {
+        self.startup_load_time = Some(duration);
     }
     pub fn row_count(&self) -> usize {
         self.pair.as_ref().map_or(0, |p| p.projection.len())

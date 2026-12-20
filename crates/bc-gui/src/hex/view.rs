@@ -113,6 +113,8 @@ pub struct HexCompareView {
     generation: u64,
     /// 状态栏消息（加载/对齐/错误提示）。
     pub message: String,
+    /// 从应用收到比较参数到首个完整可交互帧的端到端耗时。
+    startup_load_time: Option<std::time::Duration>,
     /// 「Difference not found.」面板（状态栏上方）。
     pub(crate) not_found: crate::chrome::message_panel::NotFoundPanel,
     /// Options › Next Difference（应用层经 [`Self::set_next_diff`] 同步）。
@@ -231,6 +233,7 @@ impl HexCompareView {
             map,
             worker,
             message: "Comparing…".into(),
+            startup_load_time: None,
             not_found: Default::default(),
             next_diff: Default::default(),
             nav_anchor: None,
@@ -385,6 +388,10 @@ impl HexCompareView {
 
     pub fn is_ready(&self) -> bool {
         self.worker.is_none()
+    }
+
+    pub(crate) fn set_startup_load_time(&mut self, duration: std::time::Duration) {
+        self.startup_load_time = Some(duration);
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -1375,7 +1382,11 @@ impl HexCompareView {
                 70.0,
             ),
         ];
-        if let Some(ms) = self.map.left.load_millis().or(self.map.right.load_millis()) {
+        let load_millis = self
+            .startup_load_time
+            .map(|duration| duration.as_millis())
+            .or_else(|| self.map.left.load_millis().or(self.map.right.load_millis()));
+        if let Some(ms) = load_millis {
             fields.push(StatusField::fixed(
                 format!("Load time: {}", statusbar::format_load_time_ms(ms)),
                 170.0,

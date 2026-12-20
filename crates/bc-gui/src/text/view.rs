@@ -118,6 +118,8 @@ pub struct FileInfo {
 pub struct TextCompareView {
     pub map: TextMap,
     pub files: [FileInfo; 2],
+    /// 从应用收到比较参数到首个完整可交互帧的端到端耗时。
+    startup_load_time: Option<Duration>,
     pub editors: [Editor; 2],
     pub last_stats: PaneStats,
     pub(crate) active: usize,
@@ -250,6 +252,7 @@ impl TextCompareView {
             comparison: CompiledComparison::new(&rules.comparison).expect("default rules"),
             map: TextMap::new(left, right, None, rules),
             files: Default::default(),
+            startup_load_time: None,
             editors: Default::default(),
             last_stats: Default::default(),
             active: 0,
@@ -338,6 +341,9 @@ impl TextCompareView {
     }
     pub fn is_ready(&self) -> bool {
         self.worker.is_none() && !self.map.is_stale() && self.edited_at.is_none()
+    }
+    pub(crate) fn set_startup_load_time(&mut self, duration: Duration) {
+        self.startup_load_time = Some(duration);
     }
     pub fn is_dirty(&self) -> bool {
         (0..2).any(|s| self.side_dirty(s))
@@ -1659,7 +1665,11 @@ impl TextCompareView {
                     StatusField::flexible(format!(
                         "Load time: {}",
                         statusbar::format_load_time_ms(
-                            (self.files[0].load_time + self.files[1].load_time).as_millis(),
+                            self.startup_load_time
+                                .unwrap_or_else(|| {
+                                    self.files[0].load_time + self.files[1].load_time
+                                })
+                                .as_millis(),
                         )
                     )),
                 ],

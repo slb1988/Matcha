@@ -6,6 +6,8 @@
 
 - **状态栏加载耗时不再把亚秒加载显示成 `0 s`**（[`docs/features/text-compare.md`](docs/features/text-compare.md)、[`docs/features/table-compare.md`](docs/features/table-compare.md)、[`docs/features/hex-compare.md`](docs/features/hex-compare.md)）：文本、表格与十六进制比较统一以 `Load time: N ms` 显示；总耗时超过 1000 ms 才切换为 `x.xx s`。此前文本和表格使用 `Duration::as_secs()`，直接丢弃了 1 秒以内的小数部分。
 
+- **加载耗时改为端到端计时**：计时起点是应用启动时收到参数（包括窗口初始化、字体安装、文件读取和后台比较），终点是首个完整可交互帧绘制完成；上一版只统计文件读取区间，所以缓存命中时仍可能显示 `0 ms`。
+
 ## 2026-12-13
 
 - **nightly 定时构建修复，并自动发布为固定名字的 `nightly` 预发布**（[`docs/features/ci-nightly-and-release.md`](docs/features/ci-nightly-and-release.md)）：原定 UTC 19:00 整点的定时任务一次都没触发（GitHub 整点负载高时会丢弃定时任务），改为北京时间 03:23，05:23 再补跑一次（前一次已成功就跳过）。构建通过后不再只放 Artifacts，而是滚动更新同一个 GitHub 预发布 Release：tag 和名字统一为 `nightly`（标题 Matcha Nightly），文件固定为 `matcha-nightly-windows-x86_64.zip` / `matcha-nightly-macos-aarch64.zip` + `SHA256SUMS.txt`，下载链接长期不变；版本、提交和构建时间写在说明里。nightly 不标 Latest，正式版不受影响。同时修复发布时下载 Artifacts 会把 zip 自动解开成目录、导致上传失败的问题（release 工作流同样受影响，一并修好）。

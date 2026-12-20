@@ -844,7 +844,11 @@ impl TableCompareView {
                 format!(
                     "Load time: {}",
                     statusbar::format_load_time_ms(
-                        (self.files[0].load_time + self.files[1].load_time).as_millis(),
+                        self.startup_load_time
+                            .unwrap_or_else(|| {
+                                self.files[0].load_time + self.files[1].load_time
+                            })
+                            .as_millis(),
                     )
                 )
             };

@@ -46,7 +46,7 @@
   两行都能放下时恢复短横，偏移归零。详情仍是每行最多 4 KiB 的预览，超出的部分以 `…` 标记；文件内容与上方编辑区不截断。
 - 调整窗口大小时，两侧窗格、可见行数与滚动条按新的客户区重新布局；窄窗口的工具栏换行，不会把右窗格或行详情的滚动条挤出窗口。放宽到能容下当前行时，详情不再横移。
 - 视图投影：All / Differences / Same / Context 区段折叠。
-- 状态栏的 `Load time` 显示两侧文件总加载耗时：不超过 1000 ms 时显示整数毫秒，超过 1000 ms 才显示 `x.xx s`，避免亚秒加载被显示成 `0 s`。
+- 状态栏的 `Load time` 显示从应用收到本次比较参数到首个完整可交互帧的端到端耗时：不超过 1000 ms 时显示整数毫秒，超过 1000 ms 才显示 `x.xx s`，避免只统计文件读盘或把亚秒启动显示成 `0 ms`。
 - **找不到差异时的消息面板**（参考：Options › Next Difference）：Next / Previous Difference
   （`Shift+Ctrl+N` / `Shift+Ctrl+P`）、Next / Previous Difference Section（`Ctrl+N` / `Ctrl+P`）以及 First / Last
   Difference 找不到目标时，光标不动，底部行详情与状态栏之间弹出浅黄色消息面板（信息图标 + **Difference not found.**），

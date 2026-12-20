@@ -56,6 +56,22 @@ impl View {
             _ => 0,
         }
     }
+    fn is_load_time_ready(&self) -> bool {
+        match self {
+            View::TextCompare(v) => v.is_ready(),
+            View::TableCompare(v) => v.is_ready(),
+            View::HexCompare(v) => v.is_ready(),
+            _ => false,
+        }
+    }
+    fn set_startup_load_time(&mut self, duration: std::time::Duration) {
+        match self {
+            View::TextCompare(v) => v.set_startup_load_time(duration),
+            View::TableCompare(v) => v.set_startup_load_time(duration),
+            View::HexCompare(v) => v.set_startup_load_time(duration),
+            _ => {}
+        }
+    }
     fn icon(&self) -> Icon {
         match self {
             View::Home(_) => Icon::Home,
@@ -263,6 +279,8 @@ pub struct MatchaApp {
     chrome_demo: crate::snapshot::ChromeDemo,
     capture_requested: bool,
     table_perf_reported: bool,
+    /// 初始比较从进程收到参数开始计时，首个完整可交互帧后冻结。
+    load_started: Option<Instant>,
     frame_log: Option<crate::perf::FrameLog>,
     /// 单实例转交的请求队列（仅常驻实例有）。
     remote: Option<RemoteInbox>,
@@ -295,6 +313,7 @@ impl MatchaApp {
         options: LaunchOptions,
         capture_result: crate::snapshot::CaptureResult,
     ) -> Self {
+        let launch_started = crate::perf::t0();
         crate::perf::mark("app:new-enter");
         crate::chrome::theme::apply(&cc.egui_ctx);
         Self::configure_input(&cc.egui_ctx);
@@ -345,6 +364,11 @@ impl MatchaApp {
         app.screenshot = options.screenshot;
         app.snapshot = options.snapshot;
         app.snapshot_capture = snapshot_capture;
+        app.load_started = matches!(
+            &app.tabs[0].view,
+            View::TextCompare(_) | View::TableCompare(_) | View::HexCompare(_)
+        )
+        .then_some(launch_started);
         app
     }
     /// Persist preferences changed in any Options dialog (Home's or a view's) and
@@ -386,6 +410,7 @@ impl MatchaApp {
             chrome_demo: Default::default(),
             capture_requested: false,
             table_perf_reported: false,
+            load_started: None,
             frame_log: crate::perf::frames_enabled().then(Default::default),
             remote: None,
             options: Default::default(),
@@ -460,8 +485,10 @@ impl MatchaApp {
             done,
         } = request;
         if let Some(name) = session {
+            let load_started = Instant::now();
             match Self::saved_view(ctx, &name) {
                 Ok(view) => {
+                    self.load_started = Some(load_started);
                     self.open_handoff(view, done);
                     self.tabs[self.active].session = Some(name);
                 }
@@ -503,8 +530,12 @@ impl MatchaApp {
                 }
             }
             (Some(left), Some(right)) => {
+                let load_started = Instant::now();
                 match Self::comparison_view(ctx, crate::home::routed(left, right)) {
-                    Some(Ok(view)) => self.open_handoff(view, done),
+                    Some(Ok(view)) => {
+                        self.load_started = Some(load_started);
+                        self.open_handoff(view, done);
+                    },
                     error => {
                         let message = match error {
                             Some(Err(e)) => e,
@@ -579,8 +610,10 @@ impl MatchaApp {
     }
     /// Home 双击已保存会话：新标签页打开，失败把错误写回 Home。
     fn open_saved(&mut self, ctx: &egui::Context, name: String) {
+        let load_started = Instant::now();
         match Self::saved_view(ctx, &name) {
             Ok(view) => {
+                self.load_started = Some(load_started);
                 self.open_tab(view);
                 self.tabs[self.active].session = Some(name);
             }
@@ -972,11 +1005,15 @@ impl MatchaApp {
     }
     /// Home 打开两侧路径的比较：成功则新开标签页，失败把错误写回 Home。
     fn open_comparison(&mut self, ctx: &egui::Context, action: HomeAction) {
+        let load_started = Instant::now();
         let Some(opened) = Self::comparison_view(ctx, action) else {
             return;
         };
         match opened {
-            Ok(view) => self.open_tab(view),
+            Ok(view) => {
+                self.load_started = Some(load_started);
+                self.open_tab(view);
+            }
             Err(e) => {
                 if let View::Home(home) = self.view_mut() {
                     home.set_error(format!("Cannot open: {e}"));
@@ -1109,6 +1146,14 @@ impl MatchaApp {
             v.poll();
         }
         self.check_disk_changes(&ctx);
+        // Polling may have completed the comparison just before this frame.
+        // Seed the status bar with the current end-to-end time before drawing,
+        // then replace it with the exact post-draw value below.
+        if let Some(start) = self.load_started {
+            if self.active_view().is_load_time_ready() {
+                self.view_mut().set_startup_load_time(start.elapsed());
+            }
+        }
         let benchmark_ready = matches!(self.active_view(), View::TextCompare(v) if v.is_ready())
             || matches!(self.active_view(), View::TableCompare(v) if v.is_ready())
             // Merge aligns synchronously at open: it is ready as soon as it shows.
@@ -1257,6 +1302,16 @@ impl MatchaApp {
                 View::TableMerge(view) => merge_action = view.ui(ui, prefs),
             }
         });
+        // The status bar above was painted as part of the first ready frame;
+        // freeze its duration after that draw and schedule one repaint so the
+        // displayed value includes the whole frame.
+        if let Some(start) = self.load_started {
+            if self.active_view().is_load_time_ready() {
+                self.view_mut().set_startup_load_time(start.elapsed());
+                self.load_started = None;
+                ctx.request_repaint();
+            }
+        }
         // 有状态栏的视图在右下角放一个大号缩放把手（Home 无状态栏）。
         if !matches!(self.tabs[self.active].view, View::Home(_)) {
             crate::chrome::size_grip::show(&ctx);

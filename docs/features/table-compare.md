@@ -32,7 +32,7 @@
 - 界面：多 sheet 工作簿在网格与状态栏之间显示 sheet 标签（状态点：灰 = 尚未比较、弱化色 = 相同、差异色 = 有差异）；
   网格右键菜单按参考排列（Align With、Copy to Left/Right、Cut/Copy/Paste、插删行列、Modify…、Open/Save、Explorer），
   右键先选中所点格；Session Settings 为 Specs / Format / Columns / Alignment / Sheets 五页，OK / Cancel / Apply。
-  工作簿一侧的信息行不显示分隔符；状态栏的 `Load time` 显示两侧文件总加载耗时，不超过 1000 ms 用整数毫秒，超过 1000 ms 才用 `x.xx s`。
+  工作簿一侧的信息行不显示分隔符；状态栏的 `Load time` 显示从应用收到本次比较参数到首个完整可交互帧的端到端耗时，不超过 1000 ms 用整数毫秒，超过 1000 ms 才用 `x.xx s`。
 - **打开即定位首个差异格**：打开文件对、切到另一个 sheet 标签或在会话里换一侧文件后，比较首次就绪时
   光标与滚动自动落到第一个差异行的第一个改动格（与 Next Difference 同口径；整行只有行序差异时落在首个可见列）；
   无差异则停在左上角。一次性（`TableCompareView::land_on_first_diff`）：就绪前已移动光标或编辑则不跳，

@@ -885,16 +885,13 @@ fn status_bar_load_time_uses_compact_units() {
     std::fs::write(&rp, corpus("right.bin")).unwrap();
     let mut v = HexCompareView::open(&lp, &rp).unwrap();
     ready(&mut v);
+    v.set_startup_load_time(std::time::Duration::from_millis(1_234));
     let fields = v.status_fields();
     let load = fields
         .iter()
         .find(|f| f.text.starts_with("Load time: "))
         .expect("加载时间字段");
-    assert!(
-        load.text.ends_with(" ms") || load.text.ends_with(" s"),
-        "{}",
-        load.text
-    );
+    assert_eq!(load.text, "Load time: 1.23 s");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
