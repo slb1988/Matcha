@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+const LICENSE: &str = include_str!("../../../LICENSE");
 /// 待 macOS 发行前确认的占位标识。
 const MAC_BUNDLE_ID: &str = "dev.matcha.Matcha";
 
@@ -105,7 +106,7 @@ fn layout(platform: Platform) -> Vec<Entry> {
             entry("matcha.exe", Binary("matcha")),
             entry("matcha.com", Binary("matcha-compc")),
             entry("matcha-comp.exe", Binary("matcha-comp")),
-            entry("README.txt", Text(WINDOWS_README.into())),
+            entry("README.txt", Text(format!("{WINDOWS_README}\r\n{LICENSE}"))),
         ],
         Platform::MacOs => {
             let macos = Path::new("Matcha.app/Contents/MacOS");
@@ -117,6 +118,10 @@ fn layout(platform: Platform) -> Vec<Entry> {
                 entry(macos.join("matcha-compc"), Binary("matcha-compc")),
                 entry("bin/matcha", Symlink(from_bin.join("matcha-compc"))),
                 entry("bin/matcha-comp", Symlink(from_bin.join("matcha-comp"))),
+                entry(
+                    "Matcha.app/Contents/Resources/LICENSE",
+                    Text(LICENSE.into()),
+                ),
             ]
         }
     }
@@ -361,9 +366,14 @@ mod tests {
                 "Matcha.app/Contents/MacOS/matcha-compc",
                 "bin/matcha",
                 "bin/matcha-comp",
+                "Matcha.app/Contents/Resources/LICENSE",
             ]
         );
         let entries = layout(Platform::MacOs);
+        assert!(entries.contains(&entry(
+            "Matcha.app/Contents/Resources/LICENSE",
+            Source::Text(LICENSE.into())
+        )));
         let Source::Symlink(target) = &entries[4].source else {
             panic!("bin/matcha must be a symlink");
         };
@@ -408,7 +418,9 @@ mod tests {
         assert_eq!(read("matcha.exe"), "matcha");
         assert_eq!(read("matcha.com"), "matcha-compc");
         assert_eq!(read("matcha-comp.exe"), "matcha-comp");
-        assert!(read("README.txt").contains("PATHEXT"));
+        let readme = read("README.txt");
+        assert!(readme.contains("PATHEXT"));
+        assert!(readme.ends_with(LICENSE));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

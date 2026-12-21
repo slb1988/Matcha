@@ -2,6 +2,10 @@
 
 本文件记录 Matcha 的用户可感知变动（功能、行为、修复）。每次变动追加一条，最新在最上。
 
+## 2026-12-21
+
+- **Matcha 采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)**：各 Cargo 包统一引用仓库许可证，Windows 和 macOS [发行包](docs/features/ci-nightly-and-release.md)随附许可全文。
+
 ## 2026-12-20
 
 - **状态栏加载耗时不再把亚秒加载显示成 `0 s`**（[`docs/features/text-compare.md`](docs/features/text-compare.md)、[`docs/features/table-compare.md`](docs/features/table-compare.md)、[`docs/features/hex-compare.md`](docs/features/hex-compare.md)）：文本、表格与十六进制比较统一以 `Load time: N ms` 显示；总耗时超过 1000 ms 才切换为 `x.xx s`。此前文本和表格使用 `Duration::as_secs()`，直接丢弃了 1 秒以内的小数部分。

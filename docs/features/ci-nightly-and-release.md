@@ -13,6 +13,8 @@
 | `windows-x86_64` | `windows-latest` | `matcha.exe`、`matcha.com`、`matcha-comp.exe`、`README.txt` |
 | `macos-aarch64` | `macos-latest`（Apple Silicon） | `Matcha.app` + `bin/` 两个符号链接 |
 
+发行包随附仓库根目录的 [MITNC-1.0 许可证](../../LICENSE)全文。解压后可在 Windows 的 `README.txt` 末尾或 macOS 的 `Matcha.app/Contents/Resources/LICENSE` 核对。
+
 ## 代码地图
 
 | 文件 | 作用 |
