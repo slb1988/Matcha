@@ -50,7 +50,7 @@
 - **启动诊断日志**（Tools › Options › Logging，仅 macOS 可用；布局参照 P4V Preferences › Logging）：分组框
   “Logging to a file”里有三项设置——
   - **Enable launch logging to file**（默认开）：每次启动的命令行参数（`start ppid=… args=[…]`）与每条 odoc 的文件列表
-    （`odoc […]`）各追加一行，行首 `<unix 秒.毫秒> pid=<pid>`。取消勾选后不再写入，已有文件保留。
+    （`odoc […]`）各追加一行，行首 `<unix 秒.毫秒> pid=<pid>`。并发启动时整行追加，避免不同进程的时间、PID 和路径交织。取消勾选后不再写入，已有文件保留。
   - **Name** + **Select...**：日志文件，默认 `~/Library/Logs/Matcha/launch.log`。可直接输入完整路径（`~/` 开头按主目录展开）
     或用 Select... 的系统保存对话框选；留空或填回标准位置都按“默认”保存。相对路径、已存在的文件夹在 OK / Apply 时报错，
     对话框不关。改了位置后旧文件原样留着。

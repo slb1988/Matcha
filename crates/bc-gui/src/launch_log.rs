@@ -58,21 +58,23 @@ pub fn trace(line: &str) {
 
 fn append(path: &Path, line: &str, max_bytes: u64) {
     use std::io::Write;
-    let fresh = std::fs::metadata(path).is_ok_and(|m| m.len() > max_bytes);
     let dir = path.parent().unwrap_or(path);
     let file = std::fs::create_dir_all(dir).and_then(|()| {
         std::fs::OpenOptions::new()
             .create(true)
-            .append(!fresh)
-            .write(true)
-            .truncate(fresh)
+            .append(true)
             .open(path)
     });
     if let Ok(mut file) = file {
+        if file.metadata().is_ok_and(|m| m.len() > max_bytes) {
+            let _ = file.set_len(0);
+        }
         let secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64());
-        let _ = writeln!(file, "{secs:.3} pid={} {line}", std::process::id());
+        // writeln!(file, ...) 分段写入，并发启动的进程可能把各自的时间、PID、参数穿插起来。
+        let entry = format!("{secs:.3} pid={} {line}\n", std::process::id());
+        let _ = file.write_all(entry.as_bytes());
     }
 }
 
@@ -101,6 +103,43 @@ mod tests {
         append(&file, "kept", 1024);
         assert!(std::fs::metadata(&file).unwrap().len() > 1024);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_launches_append_complete_records() {
+        let file =
+            std::env::temp_dir().join(format!("matcha-concurrent-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| {
+            for id in 0..8 {
+                let (start, file) = (&start, &file);
+                scope.spawn(move || {
+                    start.wait();
+                    for n in 0..32 {
+                        append(file, &format!("args=[{id}, {n}]"), u64::MAX);
+                    }
+                });
+            }
+        });
+        let log = std::fs::read_to_string(&file).unwrap();
+        let _ = std::fs::remove_file(file);
+        let mut records: Vec<_> = log
+            .lines()
+            .map(|line| {
+                let (time, record) = line.split_once(' ').unwrap();
+                assert!(time.parse::<f64>().is_ok());
+                record.to_owned()
+            })
+            .collect();
+        records.sort();
+        let mut expected: Vec<_> = (0..8)
+            .flat_map(|id| {
+                (0..32).map(move |n| format!("pid={} args=[{id}, {n}]", std::process::id()))
+            })
+            .collect();
+        expected.sort();
+        assert_eq!(records, expected);
     }
 
     #[test]
