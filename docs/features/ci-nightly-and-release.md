@@ -35,7 +35,7 @@
   3. tag `v<version>` 和同名 Release 都不存在。
 - **正式版附件检查**：在 runner 临时目录中汇合两个 zip 和四个 Windows 散件，不使用仓库的 `assets/`。打标签前检查名称、数量和非空性；缺件、空文件或多余条目都应阻止发布。`SHA256SUMS.txt` 只列这六个文件，Release 共七个附件。
 - **发布说明**：`notes` 输入非空就原样使用；留空则按“上一正式版（Latest）到本提交”的提交标题生成，正文以 `## 相较 <上版> 的变化` 开头，末尾附对比链接。
-- **发布后不自动升版**：CI 不往 master 推提交。发完回到本地把 `Cargo.toml` 和 `config.json` 改到下一版并提交。
+- **发布后不自动升版**：CI 不往 master 推提交。发布核验通过后，在本地把 `Cargo.toml` 和 `config.json` 改到下一版，运行 `cargo build -p bcompare` 刷新 `Cargo.lock`，三个文件一起提交。
 - **macOS 包未签名、未公证**：从浏览器下载后首次打开会被 Gatekeeper 拦下，到“系统设置 › 隐私与安全性”点“仍要打开”，或执行 `xattr -dr com.apple.quarantine Matcha.app`。
 - 与本地 `publish.ps1`（只发 Windows 包）并存；**同一个版本只走一条路**。
 - **定时任务避开整点**：GitHub 的 `schedule` 尽力而为，整点负载最高时会延迟甚至丢弃（最初定在 UTC 19:00 时一次都没触发），所以定在 :23，并在两小时后补跑一次；前一次已成功构建同一提交时补跑直接跳过。
@@ -48,10 +48,10 @@
 gh workflow run nightly.yml
 # 下载最新 nightly（固定文件名）
 gh release download nightly -p 'matcha-nightly-macos-aarch64.zip'
-# 把某个提交（如 nightly 文件名里的短 SHA）发布成 v0.1.4
-gh workflow run release.yml -f version=0.1.4 -f ref=9af1005
+# 假设当前提交已在远端 master 上、版本为尚未发布的 0.1.5，以下两条二选一：
+gh workflow run release.yml -f version=0.1.5 -f ref="$(git rev-parse HEAD)"
 # 带自写说明发布（多行 Markdown）
-gh workflow run release.yml -f version=0.1.4 -f notes="$(cat notes.md)"
+gh workflow run release.yml -f version=0.1.5 -f ref="$(git rev-parse HEAD)" -F notes=@notes.md
 # 查看运行与下载 artifact（原样拿到 zip）
 gh run list --workflow nightly.yml
 gh api repos/slb1988/Matcha/actions/runs/<run-id>/artifacts --jq '.artifacts[] | "\(.id) \(.name)"'
