@@ -345,6 +345,177 @@ fn find_replace_difference_scope_and_selected_copy_undo() {
     ready(&mut v);
     assert_eq!(v.map.left.to_bytes().unwrap(), b"TODO same\nTODO! old\n");
 }
+
+/// A logical selection is not enough: it can be clipped by the scroll area or under the gutter.
+fn assert_find_visible(out: &egui::FullOutput, v: &TextCompareView, expected: &str) {
+    let s = v.active;
+    assert_eq!(v.editors[s].selected_text(v.content(s)), expected);
+    let pane = v.pane_rects[s];
+    let (selection, clip) = out
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Rect(r) if r.fill == crate::chrome::theme::TEXT_SELECTION => {
+                Some((r.rect, shape.clip_rect))
+            }
+            _ => None,
+        })
+        .expect("painted search selection");
+    assert!(
+        selection.width() > 2.0
+            && selection.left() >= pane.left() + crate::text::gutter::WIDTH
+            && clip.contains_rect(selection),
+        "selection {selection:?}, clip {clip:?}, scroll {:?}",
+        v.scroll
+    );
+}
+
+#[test]
+fn find_buttons_scroll_the_entire_match_into_view_in_both_directions() {
+    let ctx = egui::Context::default();
+    let needle = "P4V Extensions";
+    let text = format!(
+        "{}\t\t\t\t{}{needle}\n{needle}\n",
+        lines_of(100),
+        "x".repeat(163)
+    );
+    let mut v = view(&text, &text);
+    // The other pane is wider; it must not clamp the shared offset back down.
+    TEXT_SPLIT_X.store(360.0, 1348.0);
+    frame(&ctx, &mut v, vec![]);
+    frame(&ctx, &mut v, vec![key(egui::Key::F, true)]);
+    let out = frame(&ctx, &mut v, vec![egui::Event::Paste(needle.into())]);
+    for (label, line) in [("Next", 100), ("Next", 101), ("Prev", 100)] {
+        let button = text_shapes(&out)
+            .into_iter()
+            .find(|(t, _)| t == label)
+            .unwrap()
+            .1;
+        click(&ctx, &mut v, button.center());
+        let painted = frame(&ctx, &mut v, vec![]);
+        assert_eq!(v.editors[0].caret.line, line);
+        assert_find_visible(&painted, &v, needle);
+        assert!(v.scroll.y > 0.0);
+        assert_eq!(v.scroll.x > 0.0, line == 100);
+    }
+    assert!(!v.is_dirty());
+    TEXT_SPLIT_X.reset();
+}
+
+#[test]
+fn find_reveals_a_single_match_beyond_the_first_layout_window() {
+    let ctx = egui::Context::default();
+    let text = format!("{}needle", "字\t".repeat(2000));
+    let mut v = view(&text, &text);
+    v.active = 1;
+    v.find.options.pattern = "needle".into();
+    frame(&ctx, &mut v, vec![]);
+    for wrapped in [false, true] {
+        v.scroll.x = 0.0;
+        frame(&ctx, &mut v, vec![key(egui::Key::F3, false)]);
+        let out = frame(&ctx, &mut v, vec![]);
+        assert_find_visible(&out, &v, "needle");
+        assert_eq!(
+            text_shapes(&out)
+                .iter()
+                .any(|(t, _)| t == "Wrapped to beginning"),
+            wrapped
+        );
+        assert!(!v.not_found.is_shown());
+    }
+}
+
+#[test]
+fn find_enter_and_f3_repeat_wrap_and_follow_a_moved_caret() {
+    use egui::Key::{Enter, F3};
+    let ctx = egui::Context::default();
+    let mut v = view("hit\nhit\nhit", "hit\nhit\nhit");
+    v.active = 1;
+    frame(&ctx, &mut v, vec![key(F3, false)]);
+    assert!(v.find.open, "empty search should focus the query");
+    frame(&ctx, &mut v, vec![egui::Event::Text("hit".into())]);
+    for (k, shift, line) in [
+        (Enter, false, 0),
+        (Enter, false, 1),
+        (Enter, true, 0),
+        (F3, true, 2),
+        (F3, false, 0),
+    ] {
+        let mut event = key(k, false);
+        if let egui::Event::Key { modifiers, .. } = &mut event {
+            modifiers.shift = shift;
+        }
+        frame(&ctx, &mut v, vec![event]);
+        assert_eq!(v.editors[1].caret, Caret { line, byte: 3 });
+        assert_eq!(v.editors[0].selection(), None);
+        assert!(!v.not_found.is_shown());
+    }
+    v.goto_row(2);
+    frame(&ctx, &mut v, vec![key(F3, false)]);
+    assert_eq!(v.editors[1].caret.line, 2);
+    // Search Backwards reverses the two commands, not just Next.
+    v.find.options.backwards = true;
+    v.command("Find Next", &ctx, &Prefs::default());
+    assert_eq!(v.editors[1].caret.line, 1);
+    v.command("Find Previous", &ctx, &Prefs::default());
+    assert_eq!(v.editors[1].caret.line, 2);
+    assert!(!v.is_dirty());
+}
+
+#[test]
+fn find_wrap_toggle_and_misses_keep_the_selection_and_paint_feedback() {
+    let ctx = egui::Context::default();
+    let mut v = view("only here", "other side");
+    v.find.options.pattern = "here".into();
+    v.find.show();
+    let out = frame(&ctx, &mut v, vec![]);
+    let next = text_shapes(&out)
+        .into_iter()
+        .find(|(t, _)| t == "Next")
+        .unwrap()
+        .1
+        .center();
+    click(&ctx, &mut v, next);
+    let selected = v.editors[0].selection().unwrap();
+    let wrap = next - egui::vec2(95.0, 0.0);
+    click(&ctx, &mut v, wrap);
+    let out = frame(&ctx, &mut v, vec![key(egui::Key::F3, false)]);
+    assert!(text_shapes(&out)
+        .iter()
+        .any(|(t, _)| t == "No more matches"));
+    assert_eq!(v.editors[0].selection(), Some(selected));
+    click(&ctx, &mut v, wrap);
+    frame(&ctx, &mut v, vec![key(egui::Key::F3, false)]);
+    assert!(!v.not_found.is_shown());
+    frame(&ctx, &mut v, vec![key(egui::Key::F, true)]);
+    frame(&ctx, &mut v, vec![egui::Event::Text("other".into())]);
+    let out = frame(&ctx, &mut v, vec![key(egui::Key::Enter, false)]);
+    assert!(text_shapes(&out)
+        .iter()
+        .any(|(t, _)| t == "No matches found"));
+    assert_eq!(v.editors[0].selection(), Some(selected));
+    assert_eq!(v.editors[1].selection(), None);
+}
+
+#[test]
+fn find_zero_width_wraps_once_and_respects_differences_only() {
+    let mut v = view("中\nsame\n末", "a\nsame\nb");
+    v.find.options.pattern = "^|$".into();
+    v.find.options.is_regexp = true;
+    v.find.options.differences_only = true;
+    use FindAction::{Next, Previous};
+    for (action, line, byte) in [
+        (Next, 0, 0),
+        (Previous, 2, 3),
+        (Next, 0, 0),
+        (Next, 0, 3),
+        (Next, 2, 0),
+    ] {
+        v.find_action(action).unwrap();
+        assert_eq!(v.editors[0].caret, Caret { line, byte });
+    }
+}
+
 #[test]
 fn virtual_scroll_stacked_gaps_colors_and_pointer_status() {
     let left = (0..1000).map(|i| format!("line {i}\n")).collect::<String>();

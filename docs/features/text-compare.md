@@ -46,6 +46,10 @@
   两行都能放下时恢复短横，偏移归零。详情仍是每行最多 4 KiB 的预览，超出的部分以 `…` 标记；文件内容与上方编辑区不截断。
 - 调整窗口大小时，两侧窗格、可见行数与滚动条按新的客户区重新布局；窄窗口的工具栏换行，不会把右窗格或行详情的滚动条挤出窗口。放宽到能容下当前行时，详情不再横移。
 - 视图投影：All / Differences / Same / Context 区段折叠。
+- **文内查找**（`Ctrl+F`）：只搜索活动窗格。Next / `Enter` / `F3` 查下一处，Prev / `Shift+Enter` / `Shift+F3` 查上一处；
+  在查找框里可以连续按回车，勾选 Search Backwards 后两个方向对调。命中后选中匹配文本，两侧同步滚动；不折行时也会横向滚到命中位置，手动移动光标后从新位置继续。
+  查找栏双箭头 **Wrap around** 默认开启，越过首尾从另一端继续并在状态栏提示；仅有一处时会重新定位到这一处。开关按标签页生效，
+  与 Word Wrap、差异导航的回绕选项无关。没有匹配或关闭循环后当前方向已无匹配时，保持光标和选区，底部消息面板给出提示。
 - 状态栏的 `Load time` 显示从应用收到本次比较参数到首个完整可交互帧的端到端耗时：不超过 1000 ms 时显示整数毫秒，超过 1000 ms 才显示 `x.xx s`，避免只统计文件读盘或把亚秒启动显示成 `0 ms`。
 - **找不到差异时的消息面板**（参考：Options › Next Difference）：Next / Previous Difference
   （`Shift+Ctrl+N` / `Shift+Ctrl+P`）、Next / Previous Difference Section（`Ctrl+N` / `Ctrl+P`）以及 First / Last
@@ -90,6 +94,7 @@
 |---|---|---|
 | 引擎 | `crates/bc-engine-text` | `TextContent`（单侧内容+EditStack）、`TextRules`、`TextMap`/`TextMapRow`、`importance`、`inline`、`merge`（已实现，见 [text-merge.md](text-merge.md)）、`jobs`（Align2/Realign2/Align3/Realign3）、`search` |
 | GUI | `crates/bc-gui/src/text/` | `view.rs`（控制器/导航/保存）、`render.rs`+`gutter.rs`（自绘）、`syntax_style.rs`（按语言的语法风格）、`editor.rs`、`projection.rs`、`nav_bar.rs`（缩略条）、`worker.rs`（350ms 防抖 Realign2Job） |
+| 查找 | `crates/bc-gui/src/text/` | `find_panel.rs`（查找栏和开关）、`view.rs`（活动侧、方向与回绕）、`render.rs`（选区可见性） |
 | 字体 | `crates/bc-gui/src/chrome/` | `fonts.rs`（字体安装、CJK 回退对齐、运行时换编辑器字体）、`font_catalog.rs`（已安装等宽字体扫描）；`settings.rs`（`settings.txt` 持久化）；`dialogs/options.rs`（Appearance › Editor font） |
 | 启动 | `apps/bcompare` | `matcha <left> <right>` 直接进入 |
 
@@ -117,6 +122,7 @@
 ```powershell
 cargo run --release -p bcompare -- a.txt b.txt                 # GUI
 cargo test -p bc-engine-text                                   # 引擎测试
+cargo test -p bc-gui --lib -- text::view::tests::find_ text::find_panel  # 查找栏、命中可见性与回绕
 cargo test -p bc-gui --lib text::view::tests::details_          # 行详情绘制与滚动交互
 cargo test -p bc-gui --lib -- drag_autoscroll drag_selection_past  # 拖选越界水平/竖直跟随滚动
 cargo run --release -p bc-engine-text --example text_baseline  # 轻量基线

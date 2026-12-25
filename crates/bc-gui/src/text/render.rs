@@ -11,6 +11,7 @@ use bc_core::{line::LineEnding, DiffKind};
 use bc_engine_text::{
     importance::{Importance, LineView},
     inline::{inline_diff_classified, InlineOptions},
+    search::FindHit,
 };
 use bc_formats::grammar::Token;
 use bc_session::prefs::{DiffColors, Prefs};
@@ -19,9 +20,21 @@ use eframe::egui::{
     text::{ByteIndex, CCursor, LayoutJob},
 };
 
+const LINE_WINDOW: usize = 4096;
+const WINDOW_LEAD_CHARS: usize = 32;
+
 impl TextCompareView {
-    /// Returns whether the pointer is over the pane's scrollbar band, outside the text viewport.
-    pub(crate) fn pane(&mut self, ui: &mut egui::Ui, s: usize, height: f32, prefs: &Prefs) -> bool {
+    /// Pointer over the scrollbar band and, on a find command only, the
+    /// horizontal offset needed to show the match in this pane.
+    pub(crate) fn pane(
+        &mut self,
+        ui: &mut egui::Ui,
+        s: usize,
+        height: f32,
+        prefs: &Prefs,
+        reveal: Option<&FindHit>,
+    ) -> (bool, Option<f32>) {
+        let mut reveal_x = None;
         let top = ui.cursor().top();
         self.header(ui, s, prefs);
         let remaining = (height - (ui.cursor().top() - top) - 19.0).max(40.0);
@@ -375,28 +388,26 @@ impl TextCompareView {
                         let finish;
                         match &wrapped {
                             None => {
-                                // Long lines use a horizontal window; never allocate a galley for the entire line.
-                                let start_char = if text.len() > 4096 {
-                                    ((scroll.x / glyph).max(0.0) as usize).saturating_sub(32)
-                                } else {
-                                    0
-                                };
-                                let start = byte_at_char(text, start_char);
-                                let mut end = (start + 4096).min(text.len());
-                                while !text.is_char_boundary(end) {
-                                    end -= 1;
-                                }
-                                finish = end;
-                                let (job, bytes) = lay(start..end, 0);
-                                pieces.push(Piece {
+                                let hit = reveal.filter(|h| Some(h.line) == line);
+                                let (range, dx) = horizontal_window(text, scroll.x, glyph, hit);
+                                finish = range.end;
+                                let (job, bytes) = lay(range.clone(), 0);
+                                let piece = Piece {
                                     k: 0,
                                     galley: ui.painter().layout_job(job),
                                     bytes,
-                                    origin: rect.min
-                                        + egui::vec2(text_x, 2.0)
-                                        + egui::vec2(start_char as f32 * glyph, 0.0),
-                                    range: start..end,
-                                });
+                                    origin: rect.min + egui::vec2(text_x + dx, 2.0),
+                                    range,
+                                };
+                                if let Some(hit) = hit {
+                                    let width = super::wrapping::text_width(
+                                        self.pane_rects[s].width(),
+                                        self.show_numbers,
+                                    );
+                                    reveal_x =
+                                        piece.match_offset(text, hit, scroll.x, width, glyph);
+                                }
+                                pieces.push(piece);
                             }
                             Some(w) => {
                                 finish = w.end;
@@ -764,13 +775,14 @@ impl TextCompareView {
             self.scroll = offset;
             ui.ctx().request_repaint();
         }
-        ui.is_enabled()
+        let on_scrollbar = ui.is_enabled()
             && ui.rect_contains_pointer(rect)
             && ui.input(|i| {
                 i.pointer
                     .interact_pos()
                     .is_some_and(|p| !output.inner_rect.contains(p))
-            })
+            });
+        (on_scrollbar, reveal_x)
     }
     /// 拖选越过文本区边缘时跟随滚动（越远越快），在两侧窗格绘制前调用，两窗格同帧移动：
     /// 左缘为行号栏、右缘为竖向滚动条（水平），上下缘为窗格顶边/水平滚动条（竖直）。
@@ -1071,6 +1083,34 @@ pub(super) fn diff_ink(colors: &DiffColors, importance: Importance) -> egui::Col
     }
 }
 
+/// Long lines only lay out a 4 KiB window. On a find pass, measure around
+/// the hit instead of the old viewport; the next pass paints at the new offset.
+fn horizontal_window(
+    text: &str,
+    scroll_x: f32,
+    glyph: f32,
+    hit: Option<&FindHit>,
+) -> (std::ops::Range<usize>, f32) {
+    if text.len() <= LINE_WINDOW {
+        return (0..text.len(), 0.0);
+    }
+    let (start, x) = if let Some(hit) = hit {
+        let mut start = hit.range.start.saturating_sub(LINE_WINDOW / 2);
+        while !text.is_char_boundary(start) {
+            start -= 1;
+        }
+        (start, 0.0)
+    } else {
+        let col = ((scroll_x / glyph) as usize).saturating_sub(WINDOW_LEAD_CHARS);
+        (byte_at_char(text, col), col as f32 * glyph)
+    };
+    let mut end = (start + LINE_WINDOW).min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    (start..end, x)
+}
+
 /// One laid-out visual line of a text row: the whole line's horizontal window, or
 /// (Word Wrap) one wrapped segment. Shared with the merge view.
 pub(crate) struct Piece {
@@ -1083,6 +1123,37 @@ pub(crate) struct Piece {
     pub(crate) range: std::ops::Range<usize>,
 }
 impl Piece {
+    /// Center a clipped match (show its beginning if wider than the pane).
+    /// Use the selection's actual galley so tabs and fallback fonts count.
+    fn match_offset(
+        &self,
+        text: &str,
+        hit: &FindHit,
+        scroll_x: f32,
+        width: f32,
+        glyph: f32,
+    ) -> Option<f32> {
+        let left = self.x_of(hit.range.start);
+        let right = self.x_of(hit.range.end);
+        let target = (left - (width - (right - left)).max(0.0) / 2.0).max(0.0);
+        if text.len() <= LINE_WINDOW {
+            return (left < scroll_x || right > scroll_x + width).then_some(target);
+        }
+        // Invert horizontal_window: choose the first character to lay out,
+        // allowing for the off-screen prefix, then convert it to a scroll offset.
+        let lead = WINDOW_LEAD_CHARS as f32 * glyph;
+        if self.range.start == 0 && target <= lead {
+            return Some(target);
+        }
+        let cursor = self.galley.cursor_from_pos(egui::vec2(target - lead, 0.0));
+        let byte = self
+            .bytes
+            .get(cursor.index.0)
+            .copied()
+            .unwrap_or(self.range.end);
+        let col = text[..byte].chars().count() + WINDOW_LEAD_CHARS;
+        Some((col as f32 * glyph).ceil())
+    }
     pub(crate) fn char_for(&self, byte: usize) -> usize {
         self.bytes
             .partition_point(|b| *b < byte)

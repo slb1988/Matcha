@@ -144,7 +144,7 @@ pub struct TextCompareView {
     pub(crate) wrap: Option<super::wrapping::WrapState>,
     /// 上一帧末的视口顶端（投影重建 / 折行变化后据此保持顶端行）。
     pub(crate) top_anchor: Option<super::wrapping::TopAnchor>,
-    /// Word Wrap：本帧要滚动到可见的光标所在侧（光标所在视觉行）。
+    /// 本帧要滚入视野的窗格：折行时定位光标所在视觉行，否则横移到查找命中。
     pub(crate) pending_reveal: Option<usize>,
     pub(crate) font_size: f32,
     pub(crate) content_width: f32,
@@ -167,6 +167,8 @@ pub struct TextCompareView {
     /// Options › Next Difference（每帧 `ui()` 开头从偏好同步）。
     pub(crate) next_diff: bc_session::prefs::NextDiffPrefs,
     find: FindPanel,
+    /// 回绕可能再次命中同一处，在状态栏提示到下一次操作。
+    find_notice: Option<&'static str>,
     session: SessionDialog,
     options: crate::dialogs::options::OptionsDialog,
     formats: super::format_panel::FormatPanel,
@@ -290,7 +292,8 @@ impl TextCompareView {
             message: String::new(),
             not_found: Default::default(),
             next_diff: Default::default(),
-            find: Default::default(),
+            find: FindPanel::for_compare(),
+            find_notice: None,
             session: Default::default(),
             options: Default::default(),
             formats: Default::default(),
@@ -1115,7 +1118,20 @@ impl TextCompareView {
         self.rebuild_projection();
         Ok(())
     }
+    fn run_find(&mut self, action: FindAction) {
+        if let Err(e) = self.find_action(action) {
+            self.message = e.to_string();
+            self.not_found.show(self.message.clone());
+        }
+    }
     fn find_action(&mut self, action: FindAction) -> Result<(), CoreError> {
+        self.find_notice = None;
+        if matches!(action, FindAction::Next | FindAction::Previous)
+            && self.find.options.pattern.is_empty()
+        {
+            self.find.show();
+            return Ok(());
+        }
         if self.map.is_stale() {
             return Err(CoreError::Invalid(
                 "wait for comparison before searching".into(),
@@ -1186,42 +1202,54 @@ impl TextCompareView {
             self.edited(old);
             return Ok(());
         }
-        let backwards = matches!(action, FindAction::Previous) || self.find.options.backwards;
+        self.find_step(matches!(action, FindAction::Previous))
+    }
+    fn find_step(&mut self, previous: bool) -> Result<(), CoreError> {
+        let s = self.active;
         let mut options = self.find.options.clone();
-        options.backwards = backwards;
-        let mut from = (self.editors[s].caret.line, self.editors[s].caret.byte);
-        if let Some(hit) = self.find.last_hit.as_ref().filter(|h| h.side == side(s)) {
-            from = (
-                hit.line,
-                if backwards {
-                    hit.range.start
-                } else {
-                    hit.range.end
-                },
-            );
-            if hit.range.is_empty() {
-                let mut editor = self.editors[s].clone();
-                editor.place(
-                    Caret {
-                        line: from.0,
-                        byte: from.1,
-                    },
-                    false,
-                );
-                editor.move_horizontal(self.content(s), !backwards, false, false);
-                if editor.caret
-                    == (Caret {
-                        line: from.0,
-                        byte: from.1,
-                    })
-                {
-                    self.message = "No more matches".into();
-                    return Ok(());
+        options.backwards ^= previous;
+        let editor = &self.editors[s];
+        // Use the live selection, not a cached hit the user may have moved away from.
+        let (a, b) = editor.selection().unwrap_or((editor.caret, editor.caret));
+        let mut from = Some(if options.backwards { a } else { b });
+        // Skip one Unicode character after a zero-width hit. At a file boundary
+        // there is no first pass, but a wrap search may still find another hit.
+        if self.find.last_hit.as_ref().is_some_and(|hit| {
+            hit.side == side(s)
+                && hit.range.is_empty()
+                && hit.line == editor.caret.line
+                && hit.range.start == editor.caret.byte
+                && editor.anchor == Some(editor.caret)
+        }) {
+            let mut probe = editor.clone();
+            probe.move_horizontal(self.content(s), !options.backwards, false, false);
+            from = (probe.caret != editor.caret).then_some(probe.caret);
+        }
+        let search = |at: Caret| self.map.find_next(side(s), (at.line, at.byte), &options);
+        let mut hit = match from {
+            Some(at) => search(at)?,
+            None => None,
+        };
+        let wrap = self.find.wrap_around == Some(true);
+        if hit.is_none() && wrap {
+            let edge = if options.backwards {
+                super::editor::end(&self.content(s).lines.borrow())
+            } else {
+                Caret::default()
+            };
+            if from != Some(edge) {
+                hit = search(edge)?;
+                if hit.is_some() {
+                    self.find_notice = Some(if options.backwards {
+                        "Wrapped to end"
+                    } else {
+                        "Wrapped to beginning"
+                    });
                 }
-                from = (editor.caret.line, editor.caret.byte);
             }
         }
-        if let Some(hit) = self.map.find_next(side(s), from, &options)? {
+        if let Some(hit) = hit {
+            self.message.clear();
             self.current_row = self.row_for_line(s, hit.line);
             self.editors[s].anchor = Some(Caret {
                 line: hit.line,
@@ -1241,13 +1269,16 @@ impl TextCompareView {
                 self.rebuild_projection();
             }
             self.scroll_to_row(self.projection.display_for(self.current_row));
-            if self.word_wrap {
-                // 命中可能在长行中部：再滚到它所在的视觉行。
-                self.pending_reveal = Some(s);
-            }
+            self.pending_reveal = Some(s);
             self.find.last_hit = Some(hit);
         } else {
-            self.message = "No more matches".into();
+            self.message = if wrap {
+                "No matches found"
+            } else {
+                "No more matches"
+            }
+            .into();
+            self.not_found.show(self.message.clone());
         }
         Ok(())
     }
@@ -1438,6 +1469,11 @@ impl TextCompareView {
         let modal = self.session.open || self.options.open;
         self.next_diff = prefs.next_diff;
         self.not_found.begin_frame(&ctx);
+        if self.find_notice.is_some()
+            && crate::chrome::message_panel::MessagePanel::dismissed_by(&ctx)
+        {
+            self.find_notice = None;
+        }
         if !modal {
             self.keyboard(&ctx, prefs);
         }
@@ -1453,9 +1489,7 @@ impl TextCompareView {
         ui.spacing_mut().item_spacing.y = 0.0;
         self.toolbar(ui, prefs);
         if let Some(action) = self.find.ui(ui) {
-            if let Err(e) = self.find_action(action) {
-                self.message = e.to_string();
-            }
+            self.run_find(action);
         }
         if self.session.open {
             let names: Vec<String> = self
@@ -1518,8 +1552,13 @@ impl TextCompareView {
                 super::projection::RowGeometry::for_row_height(row_height),
             );
         }
+        let mut reveal_hit = None;
         if let Some(s) = self.pending_reveal.take() {
-            self.reveal_caret(s, rects[s].height());
+            if self.word_wrap {
+                self.reveal_caret(s, rects[s].height());
+            } else {
+                reveal_hit = self.find.last_hit.clone();
+            }
         }
         if !blocked {
             // Raw wheel over either pane, 1:1 this frame; upper bounds are
@@ -1551,6 +1590,7 @@ impl TextCompareView {
             .memory(|m| m.focused())
             .filter(|&id| id == editor_id(self.active));
         let mut on_scrollbar = false;
+        let mut reveal_x = None;
         for (s, rect) in rects.into_iter().enumerate() {
             ui.scope_builder(
                 egui::UiBuilder::new()
@@ -1558,9 +1598,29 @@ impl TextCompareView {
                     .max_rect(rect),
                 |ui| {
                     ui.set_clip_rect(rect.intersect(ui.clip_rect()));
-                    on_scrollbar |= self.pane(ui, s, rect.height(), prefs);
+                    let (over, x) = self.pane(
+                        ui,
+                        s,
+                        rect.height(),
+                        prefs,
+                        reveal_hit.as_ref().filter(|hit| hit.side == side(s)),
+                    );
+                    on_scrollbar |= over;
+                    reveal_x = reveal_x.or(x);
                 },
             );
+        }
+        if let Some(x) = reveal_x {
+            // Both ScrollAreas clamp the same offset. Reserve enough width for
+            // the wider pane too, then paint both again at the measured offset.
+            self.content_width = self
+                .content_width
+                .max(x + rects[0].width().max(rects[1].width()));
+            self.scroll.x = x;
+            ctx.request_discard("reveal text search match");
+            if !ctx.will_discard() {
+                ctx.request_repaint();
+            }
         }
         self.record_top();
         // 窗格分隔线：并排时左右拖、上下布局时上下拖（位置持久化，双击复位）。
@@ -1660,7 +1720,7 @@ impl TextCompareView {
                 ui,
                 &[
                     count,
-                    StatusField::fixed(current, 392.0),
+                    StatusField::fixed(self.find_notice.unwrap_or(current), 392.0),
                     StatusField::fixed("Insert", 92.0),
                     StatusField::flexible(format!(
                         "Load time: {}",
@@ -2257,15 +2317,8 @@ impl TextCompareView {
                 self.find.show();
                 self.find.replace_open = true;
             }
-            "Find Next" | "Find Previous" => {
-                if let Err(e) = self.find_action(if id == "Find Next" {
-                    FindAction::Next
-                } else {
-                    FindAction::Previous
-                }) {
-                    self.message = e.to_string();
-                }
-            }
+            "Find Next" => self.run_find(FindAction::Next),
+            "Find Previous" => self.run_find(FindAction::Previous),
             "Session Settings..." => {
                 let draft = self.session_draft();
                 self.session
@@ -2746,13 +2799,11 @@ impl TextCompareView {
                     continue;
                 }
                 if *key == egui::Key::F3 {
-                    if let Err(e) = self.find_action(if modifiers.shift {
+                    self.run_find(if modifiers.shift {
                         FindAction::Previous
                     } else {
                         FindAction::Next
-                    }) {
-                        self.message = e.to_string();
-                    }
+                    });
                     continue;
                 }
                 if *key == egui::Key::F7 {

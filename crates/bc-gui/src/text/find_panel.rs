@@ -26,6 +26,8 @@ pub struct FindPanel {
     pub options: FindOptions,
     pub replacement: String,
     pub last_hit: Option<FindHit>,
+    /// Text Compare can wrap in either direction. Text Merge keeps the button disabled.
+    pub(super) wrap_around: Option<bool>,
     /// Second row with the replacement field and Replace / Replace All.
     pub replace_open: bool,
     /// Recently searched patterns, newest first.
@@ -97,6 +99,12 @@ fn chevron(painter: &egui::Painter, c: Pos2, color: Color32) {
     ));
 }
 impl FindPanel {
+    pub(super) fn for_compare() -> Self {
+        Self {
+            wrap_around: Some(true),
+            ..Self::default()
+        }
+    }
     /// Open the bar and focus its search field (Search > Find).
     pub fn show(&mut self) {
         self.open = true;
@@ -231,6 +239,8 @@ impl FindPanel {
             .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
                 egui::TextEdit::singleline(&mut self.options.pattern)
                     .id(query_id())
+                    // Enter runs the search without surrendering focus on the first hit.
+                    .return_key(None)
                     .text_color(p.text)
                     .frame(egui::Frame::NONE)
                     .margin(egui::Margin::symmetric(1, 1))
@@ -251,11 +261,15 @@ impl FindPanel {
                 )));
             state.store(ui.ctx(), output.response.id);
         }
-        if output.response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            action = Some(if ui.input(|i| i.modifiers.shift) {
-                FindAction::Previous
-            } else {
-                FindAction::Next
+        if output.response.has_focus() {
+            action = ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::SHIFT, egui::Key::Enter) {
+                    Some(FindAction::Previous)
+                } else if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                    Some(FindAction::Next)
+                } else {
+                    None
+                }
             });
         }
         // Buttons share one row, y77..103 (27 px) in the reference.
@@ -267,18 +281,22 @@ impl FindPanel {
         let history = row(702.0, 730.0);
         let ink = button(ui, &painter, history, false, false);
         chevron(&painter, history.center(), ink);
-        let toggles: [(f32, &str, bool, bool); 4] = [
-            (742.0, ".*", self.options.is_regexp, true),
-            (772.0, "Aa", self.options.case_sensitive, true),
-            (802.0, "ab", self.options.whole_words, true),
-            // No wrap option in the search engine: shown, disabled.
-            (832.0, "wrap", false, false),
+        let toggles = [
+            (
+                742.0,
+                ".*",
+                "Regular expression",
+                Some(self.options.is_regexp),
+            ),
+            (772.0, "Aa", "Match case", Some(self.options.case_sensitive)),
+            (802.0, "ab", "Whole words", Some(self.options.whole_words)),
+            (832.0, "wrap", "Wrap around", self.wrap_around),
         ];
         let mut toggled = [false; 4];
-        for (i, (x, label, on, enabled)) in toggles.into_iter().enumerate() {
+        for (i, (x, label, hint, on)) in toggles.into_iter().enumerate() {
             let rect = row(x, x + 28.0);
-            let ink = button(ui, &painter, rect, false, on && enabled);
-            let ink = if enabled { ink } else { p.text_faint };
+            let ink = button(ui, &painter, rect, false, on.unwrap_or(false));
+            let ink = if on.is_some() { ink } else { p.text_faint };
             let c = rect.center();
             match label {
                 "ab" => {
@@ -319,11 +337,19 @@ impl FindPanel {
                     );
                 }
             }
-            toggled[i] = enabled && click(ui, rect, label);
+            if on.is_some() {
+                toggled[i] = ui
+                    .interact(rect, id.with(label), Sense::click())
+                    .on_hover_text(hint)
+                    .clicked();
+            }
         }
         self.options.is_regexp ^= toggled[0];
         self.options.case_sensitive ^= toggled[1];
         self.options.whole_words ^= toggled[2];
+        if toggled[3] {
+            self.wrap_around = self.wrap_around.map(|on| !on);
+        }
         let prev = row(872.0, 916.0);
         let next = row(918.0, 964.0);
         for (rect, label, default) in [(prev, "Prev", false), (next, "Next", true)] {
@@ -490,13 +516,14 @@ mod tests {
             Some(FindAction::Previous)
         ));
         assert_eq!(panel.history, ["alpha"]);
-        // Regex / case / whole word toggles; wrap is disabled.
+        // The shared panel defaults to the non-wrapping Text Merge behavior.
         for x in [756.0, 786.0, 816.0, 846.0] {
             frame(&ctx, &mut panel, click(Pos2::new(x, 20.0)));
         }
         assert!(
             panel.options.is_regexp && panel.options.case_sensitive && panel.options.whole_words
         );
+        assert_eq!(panel.wrap_around, None);
         // Options dropdown → Replace shows the replace row.
         frame(&ctx, &mut panel, click(Pos2::new(1363.0, 20.0)));
         frame(&ctx, &mut panel, vec![]);
