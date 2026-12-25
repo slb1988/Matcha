@@ -30,29 +30,45 @@ pub struct RemoteOpen {
     pub done: Option<Completion>,
 }
 
+/// 外部请求解析失败时，让 UI 显示原因，而不是把旧的比较页当成新结果。
+type Message = Result<RemoteOpen, String>;
+
 type Waker = Arc<Mutex<Option<egui::Context>>>;
 
 /// 监听线程侧；可跨线程共享。
 #[derive(Clone)]
 pub struct RemoteSender {
-    tx: mpsc::Sender<RemoteOpen>,
+    tx: mpsc::Sender<Message>,
     waker: Waker,
 }
 
 impl RemoteSender {
     /// 投递并唤醒 egui 事件循环；UI 已退出时原样退回请求。
     pub fn send(&self, open: RemoteOpen) -> Result<(), RemoteOpen> {
-        self.tx.send(open).map_err(|e| e.0)?;
+        if let Err(mpsc::SendError(Ok(open))) = self.tx.send(Ok(open)) {
+            return Err(open);
+        }
+        self.wake();
+        Ok(())
+    }
+
+    /// 拒绝不完整的外部请求；窗口已退出时无需再提示。
+    pub fn show_error(&self, message: impl Into<String>) {
+        if self.tx.send(Err(message.into())).is_ok() {
+            self.wake();
+        }
+    }
+
+    fn wake(&self) {
         if let Some(ctx) = &*self.waker.lock().unwrap() {
             ctx.request_repaint();
         }
-        Ok(())
     }
 }
 
 /// UI 侧。
 pub struct RemoteInbox {
-    rx: mpsc::Receiver<RemoteOpen>,
+    rx: mpsc::Receiver<Message>,
     waker: Waker,
 }
 
@@ -62,7 +78,7 @@ impl RemoteInbox {
         *self.waker.lock().unwrap() = Some(ctx.clone());
         ctx.request_repaint();
     }
-    pub fn drain(&self) -> Vec<RemoteOpen> {
+    pub fn drain(&self) -> Vec<Message> {
         self.rx.try_iter().collect()
     }
 }

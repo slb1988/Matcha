@@ -471,7 +471,19 @@ impl MatchaApp {
     pub fn poll_remote(&mut self, ctx: &egui::Context) {
         let requests = self.remote.as_ref().map(RemoteInbox::drain);
         for request in requests.into_iter().flatten() {
-            self.open_remote(ctx, request);
+            match request {
+                Ok(open) => self.open_remote(ctx, open),
+                Err(message) => self.remote_error(message, None),
+            }
+        }
+    }
+    fn remote_error(&mut self, message: String, done: Option<Completion>) {
+        self.go_home();
+        if let View::Home(home) = self.view_mut() {
+            home.set_error(format!("Cannot open: {message}"));
+        }
+        if let Some(done) = done {
+            done(Outcome::Failed(message));
         }
     }
     /// 转交请求：两侧路径齐全则开新比较标签页（已有同一对路径的标签页时改为激活它；
@@ -492,15 +504,7 @@ impl MatchaApp {
                     self.open_handoff(view, done);
                     self.tabs[self.active].session = Some(name);
                 }
-                Err(message) => {
-                    self.go_home();
-                    if let View::Home(home) = self.view_mut() {
-                        home.set_error(format!("Cannot open: {message}"));
-                    }
-                    if let Some(done) = done {
-                        done(Outcome::Failed(message));
-                    }
-                }
+                Err(message) => self.remote_error(message, done),
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -509,15 +513,7 @@ impl MatchaApp {
         if let Some(launch) = merge {
             match Self::merge_view(*launch) {
                 Ok(view) => self.open_handoff(view, done),
-                Err(message) => {
-                    self.go_home();
-                    if let View::Home(home) = self.view_mut() {
-                        home.set_error(format!("Cannot open: {message}"));
-                    }
-                    if let Some(done) = done {
-                        done(Outcome::Failed(message));
-                    }
-                }
+                Err(message) => self.remote_error(message, done),
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -535,19 +531,13 @@ impl MatchaApp {
                     Some(Ok(view)) => {
                         self.load_started = Some(load_started);
                         self.open_handoff(view, done);
-                    },
+                    }
                     error => {
                         let message = match error {
                             Some(Err(e)) => e,
                             _ => "unsupported comparison".into(),
                         };
-                        self.go_home();
-                        if let View::Home(home) = self.view_mut() {
-                            home.set_error(format!("Cannot open: {message}"));
-                        }
-                        if let Some(done) = done {
-                            done(Outcome::Failed(message));
-                        }
+                        self.remote_error(message, done);
                     }
                 }
             }
@@ -560,7 +550,7 @@ impl MatchaApp {
         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
     }
-    /// 转交来的会话开标签页并挂上等待方。窗口里只有一个 Home 页时（Finder / P4V 经
+    /// 转交来的会话开标签页并挂上等待方。窗口里只有一个 Home 页时（Finder 经
     /// odoc 拉起本进程、或常驻实例空闲在 Home）直接替换它，于是只看一个比较时 Esc
     /// 一次即关页退出，不用再多关一次 Home；其余情况追加新标签页。
     fn open_handoff(&mut self, view: View, done: Option<Completion>) {

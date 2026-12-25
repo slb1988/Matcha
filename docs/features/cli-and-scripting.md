@@ -73,6 +73,24 @@ macOS [本地发布](../../.agents/skills/matcha-publish/SKILL.md)会把本次�
 
 速查手册：`.agents/skills/matcha-cli/SKILL.md`。
 
+### macOS P4V Diff
+
+P4V › Preferences › Diff › Other application（若有按扩展名覆盖的规则，也要分别检查）：
+
+| 字段 | 内容 |
+|---|---|
+| Application | `/usr/bin/env` |
+| Arguments | `/Applications/Matcha.app/Contents/MacOS/matcha %1 %2` |
+
+`env` 直接执行后面的程序，不经过 shell。每次 Diff 只传这一对路径，`%1` 左、`%2` 右。
+不要把 `/Applications/Matcha`、`Matcha.app` 或包内主程序直接填在 Application：
+实测 P4V 会改用 `open -a`，系统可将文件拆成多条[打开文档事件](gui-shell.md)，无法可靠判断哪两条属于一次请求。
+也不要只给 `open -a` 加 `--args`，App 已运行时参数可能被丢弃。此配置仅指 **Diff**，不改 Merge。
+
+验收：在 Pending 多选两个不同文件后点 Diff，分别在 Matcha 未运行和已运行时测试。
+启用启动日志时，`~/Library/Logs/Matcha/launch.log` 应有两条各含完整左右路径的 `start … args=[…]`，
+而非四条单文件 `odoc`。逐一核对每个比较的两侧完整路径，含空格、中文和 `#` 的路径也不应拆开。
+
 ## 深入阅读
 
 - 文本合并、退出码与 P4V 配置：[text-merge.md](text-merge.md)

@@ -861,7 +861,26 @@ fn escape_closes_tabs_one_at_a_time_then_exits() {
     assert!(app.exit_confirmed);
 }
 
-/// Finder / P4V 经 odoc 拉起本进程：先以 Home 启动，转交的比较替换这唯一的 Home 页，
+#[test]
+fn rejected_external_opens_show_one_home_error_and_leave_edits_alone() {
+    let ctx = egui::Context::default();
+    let mut app = MatchaApp::with_view(dirty_text());
+    let (tx, inbox) = crate::remote::channel();
+    app.attach_remote(&ctx, inbox);
+    for _ in 0..4 {
+        tx.show_error("Incomplete comparison");
+    }
+    app.poll_remote(&ctx);
+    assert_eq!((app.tab_count(), app.active_tab()), (2, 0));
+    assert!(matches!(app.active_view(), View::Home(_)));
+    assert!(app.tabs[1].view.is_dirty());
+    text_at(
+        &run(&ctx, &mut app, vec![]),
+        "Cannot open: Incomplete comparison",
+    );
+}
+
+/// Finder 经 odoc 拉起本进程：先以 Home 启动，转交的比较替换这唯一的 Home 页，
 /// 于是只看一个 diff 时 Esc 一次就退出；已有别的标签页时仍追加新页。
 #[test]
 fn a_handoff_replaces_a_lone_home_tab_so_one_escape_exits() {

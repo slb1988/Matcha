@@ -2,6 +2,10 @@
 
 本文件记录 Matcha 的用户可感知变动（功能、行为、修复）。每次变动追加一条，最新在最上。
 
+## 2026-12-25
+
+- **修复 macOS 上 P4V 并发 Diff 串错文件**：删除按 3 秒内到达顺序配对的逻辑。拆开的单文件事件不再拼接，无法完整解析的列表也整条拒绝，Home 会提示。请将 [P4V Diff](docs/features/cli-and-scripting.md#macos-p4v-diff) 的 Application 改为 `/usr/bin/env`、Arguments 改为 `/Applications/Matcha.app/Contents/MacOS/matcha %1 %2`，每次调用直接传入完整的一对路径。
+
 ## 2026-12-21
 
 - **Matcha 采用 [MIT + NO CLAUDE 许可证（MITNC-1.0）](LICENSE)**：各 Cargo 包统一引用仓库许可证，Windows 和 macOS [发行包](docs/features/ci-nightly-and-release.md)随附许可全文。
