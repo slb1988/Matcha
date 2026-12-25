@@ -19,4 +19,4 @@
 
 | 系统 | 一句话说明 | 代码入口 | 掌握情况 |
 |---|---|---|---|
-| [macos-open-documents](macos-open-documents.md) | macOS P4V Diff 按发送进程身份隔离；Finder 普通单文件不互相配对 | `apps/bcompare/src/mac_open.rs`、`apps/bcompare/src/main.rs`、`tools/xtask/src/main.rs` | P4V Diff 拆分事件并发验证；P4V Merge 等待行为未验证 |
+| [macos-open-documents](macos-open-documents.md) | P4V 并发 Diff：先按原发送进程隔离，再判临时侧；沿日志与标签页定位错配 | `apps/bcompare/src/mac_open.rs`、`apps/bcompare/src/mac_open/split.rs`、`crates/bc-gui/src/app.rs` | 仅建图，待拍板 0，未验证 4（当前 Diff 已验收） |
