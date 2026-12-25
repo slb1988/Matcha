@@ -31,7 +31,7 @@ Matcha 是用 Rust 编写的桌面文件比较与合并工具，支持 **Windows
 | 终端或脚本：输出报告，等待并返回退出码 | `matcha.com` | `bin/matcha` |
 | 版本控制工具发起比较：交给界面后立即返回，不用于合并 | `matcha-comp.exe` | `bin/matcha-comp` |
 
-**macOS 的 [P4V Diff](docs/features/cli-and-scripting.md#macos-p4v-diff)**：Application 填 `/usr/bin/env`，Arguments 填 `/Applications/Matcha.app/Contents/MacOS/matcha %1 %2`。不要把 App 直接填在 Application，macOS 可能将左右文件拆开投递。
+**macOS 的 [P4V Diff](docs/features/cli-and-scripting.md#macos-p4v-diff)**：Application 选择 `/Applications/Matcha.app`（P4V 显示 `/Applications/Matcha`），Arguments 填 `%1 %2`。可多选文件并发比较。
 
 以下示例都从发行目录运行。把文件名换成实际路径，含空格时加双引号；不要把输入文件放进构建产物目录，重新打包会清空对应的发行目录。
 

@@ -4,7 +4,7 @@
 
 ## 2026-12-25
 
-- **修复 macOS 上 P4V 并发 Diff 串错文件**：删除按 3 秒内到达顺序配对的逻辑。拆开的单文件事件不再拼接，无法完整解析的列表也整条拒绝，Home 会提示。请将 [P4V Diff](docs/features/cli-and-scripting.md#macos-p4v-diff) 的 Application 改为 `/usr/bin/env`、Arguments 改为 `/Applications/Matcha.app/Contents/MacOS/matcha %1 %2`，每次调用直接传入完整的一对路径。
+- **macOS [P4V Diff](docs/features/cli-and-scripting.md#macos-p4v-diff) 保持原配置，修复多选时串错文件**：Application 仍选 `/Applications/Matcha`，Arguments 仍填 `%1 %2`。系统拆开投递文件时，以每次 `open` 的发送进程身份隔离请求，P4V 仓库版本在左、工作区文件在右。删除 3 秒按先后顺序配对的逻辑；不完整或无法确认的输入不打开比较。移除要求修改 P4V 的错误提示，Home 提示不再压住卡片。
 
 - **macOS 并发启动日志**：多选文件同时发起 Diff 时，每次启动的时间、PID 和参数整行追加到 `launch.log`，方便核对每次调用的左右路径。
 

@@ -39,10 +39,11 @@
   于是只看一个 diff 时 Esc 一次即关页退出，不必再关一次 Home。已有其他标签页时照旧追加新页。
   代码：`app.rs` 的 `open_handoff`；测试 `a_handoff_replaces_a_lone_home_tab_so_one_escape_exits`。
 - **macOS 打开文档事件**：Finder“打开方式”和 `open -a Matcha a b` 走 LaunchServices 的 odoc，
-  不等于传命令行参数。只有**同一条事件**中的完整文件列表才按原序打开（两个比较，三/四个合并，不等待）。
-  单个文件、数量不支持或列表中任一项无法解码时，Home 显示提示，不开比较，不保留任何待配对路径。
-  即使连续收到 A 左、B 左、A 右、B 右，也不能跨事件拼接，不能按文件名猜测。
-  P4V 请用[确定性传参配置](cli-and-scripting.md#macos-p4v-diff)。
+  不等于传命令行参数。完整事件内的列表按原序打开（两个比较，三/四个合并，不等待）。
+  [P4V Diff](cli-and-scripting.md#macos-p4v-diff) 沿用 `/Applications/Matcha` + `%1 %2`。
+  单文件事件只允许在同一个一次性 `open` 发送进程身份下还原 P4V 仓库版本与工作区文件；
+  不同调用即使并发、同名或 PID 被复用也不得混合。不按时间窗口或文件名寻找另一侧。
+  无法确认的组合、缺少身份的单文件或损坏的列表不打开比较；Home 提示放在卡片下方。
   `Info.plist` 的 `CFBundleDocumentTypes`（`public.item`，Viewer，`LSHandlerRank=Alternate`，不抢默认程序）
   让系统投递事件；在 `applicationWillFinishLaunching` 接管 odoc。
   代码：`apps/bcompare/src/mac_open.rs`、`main.rs` 的 `accept`、`bc-gui` 的 `remote.rs` / `app.rs`；

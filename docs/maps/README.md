@@ -19,4 +19,4 @@
 
 | 系统 | 一句话说明 | 代码入口 | 掌握情况 |
 |---|---|---|---|
-| [macos-open-documents](macos-open-documents.md) | macOS P4V Diff 按次传参；Finder 的打开文档事件不跨事件配对 | `apps/bcompare/src/mac_open.rs`、`apps/bcompare/src/main.rs`、`tools/xtask/src/main.rs` | P4V Diff 与 odoc 分流；P4V Merge 等待行为未验证 |
+| [macos-open-documents](macos-open-documents.md) | macOS P4V Diff 按发送进程身份隔离；Finder 普通单文件不互相配对 | `apps/bcompare/src/mac_open.rs`、`apps/bcompare/src/main.rs`、`tools/xtask/src/main.rs` | P4V Diff 拆分事件并发验证；P4V Merge 等待行为未验证 |

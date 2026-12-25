@@ -75,21 +75,23 @@ macOS [本地发布](../../.agents/skills/matcha-publish/SKILL.md)会把本次�
 
 ### macOS P4V Diff
 
-P4V › Preferences › Diff › Other application（若有按扩展名覆盖的规则，也要分别检查）：
+P4V › Preferences › Diff › Other application 保持原配置，不需要脚本或额外的启动器：
 
 | 字段 | 内容 |
 |---|---|
-| Application | `/usr/bin/env` |
-| Arguments | `/Applications/Matcha.app/Contents/MacOS/matcha %1 %2` |
+| Application | `/Applications/Matcha`（选择 `Matcha.app`） |
+| Arguments | `%1 %2` |
 
-`env` 直接执行后面的程序，不经过 shell。每次 Diff 只传这一对路径，`%1` 左、`%2` 右。
-不要把 `/Applications/Matcha`、`Matcha.app` 或包内主程序直接填在 Application：
-实测 P4V 会改用 `open -a`，系统可将文件拆成多条[打开文档事件](gui-shell.md)，无法可靠判断哪两条属于一次请求。
-也不要只给 `open -a` 加 `--args`，App 已运行时参数可能被丢弃。此配置仅指 **Diff**，不改 Merge。
+P4V 对每次 Diff 单独执行 `open -a Matcha.app <左> <右>`。若 macOS 拆开投递，
+Matcha 按系统提供的**原始发送进程身份**隔离各次调用。对于 P4V 的仓库版本与工作区比较，
+仓库临时版本在左，工作区文件在右；不按事件先后决定左右。不能确认的组合不开比较。
+同一事件交付的两个文件仍按原序比较。此处只指 **Diff**，不改 Merge。
 
 验收：在 Pending 多选两个不同文件后点 Diff，分别在 Matcha 未运行和已运行时测试。
-启用启动日志时，`~/Library/Logs/Matcha/launch.log` 应有两条各含完整左右路径的 `start … args=[…]`，
-而非四条单文件 `odoc`。逐一核对每个比较的两侧完整路径，含空格、中文和 `#` 的路径也不应拆开。
+应在一个窗口得到两组正确的比较，不能是仓库文件互比或工作区文件互比。启动日志默认在
+`~/Library/Logs/Matcha/launch.log`，`args=[]` 为正常的 App 调用；若收到四条交错的单文件
+`odoc`，检查两条 `odoc p4v diff` 记录及界面里的左右完整路径。
+[打开文档事件的限制及诊断](../maps/macos-open-documents.md)。
 
 ## 深入阅读
 

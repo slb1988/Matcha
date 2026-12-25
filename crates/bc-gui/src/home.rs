@@ -1023,6 +1023,7 @@ impl HomeView {
         let cx = rect.center().x + 2.5;
         let grid_cx = rect.center().x + 4.0;
         let icon_top = (rect.center().y - 56.0).round();
+        let card_bottom = icon_top + 100.0;
         painter.text(
             Pos2::new(cx, icon_top - 74.0),
             egui::Align2::CENTER_CENTER,
@@ -1046,7 +1047,7 @@ impl HomeView {
                 (grid_cx + (i as f32 - (shown.len() as f32 - 1.0) / 2.0) * CELL.x).round();
             let cell = Rect::from_min_max(
                 Pos2::new(center_x - 68.0, icon_top - 18.0),
-                Pos2::new(center_x + 68.0, icon_top + 100.0),
+                Pos2::new(center_x + 68.0, card_bottom),
             );
             let response = ui
                 .interact(cell, egui::Id::unique(("home-kind", i)), Sense::click())
@@ -1132,13 +1133,17 @@ impl HomeView {
             }
         }
         if let Some(error) = &self.error {
-            painter.text(
-                Pos2::new(cx, icon_top + 110.0),
-                egui::Align2::CENTER_CENTER,
-                error,
+            // Anchor the first line below the cards, not the centre of a multiline message.
+            let message = painter.layout(
+                error.clone(),
                 font,
                 theme::DANGER,
+                (rect.width() - 32.0).max(1.0),
             );
+            let pos = Pos2::new(cx - message.size().x * 0.5, card_bottom + 16.0);
+            painter
+                .with_clip_rect(rect)
+                .galley(pos, message, theme::DANGER);
         }
     }
     /// Help panel: the reference's three-column strip with a close button,
@@ -1403,6 +1408,43 @@ mod tests {
         };
         frame(ctx, home, vec![press(true)]).or(frame(ctx, home, vec![press(false)]))
     }
+    #[test]
+    fn multiline_error_starts_below_the_session_cards() {
+        let ctx = egui::Context::default();
+        let mut home = HomeView::default();
+        let message = "Cannot open: no comparison pair.\nCheck the files.\nTry again.";
+        home.set_error(message);
+        let out = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1384.0, 961.0))),
+                ..Default::default()
+            },
+            |ui| {
+                home.ui(ui);
+            },
+        );
+        let bottom = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.size() == Vec2::new(136.0, 118.0) => {
+                    Some(r.rect.bottom())
+                }
+                _ => None,
+            })
+            .unwrap();
+        let top = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == message => Some(t.pos.y),
+                _ => None,
+            })
+            .unwrap();
+        assert!(top > bottom);
+        out.drop_without_applying_deltas();
+    }
+
     #[test]
     fn icon_grid_pages_and_opens_an_empty_session_tab() {
         let ctx = egui::Context::default();

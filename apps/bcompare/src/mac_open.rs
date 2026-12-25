@@ -1,12 +1,14 @@
 //! macOS：接收 LaunchServices 投来的“打开文档”Apple Event（`kAEOpenDocuments`）。
 //!
-//! Finder / `open -a` 投递的每条 odoc 独立处理。同一次打开可能被拆成多条单文件事件；
-//! 并发 Diff 会交错到达，无法从到达顺序或文件名还原请求。绝不跨事件配对。
-//! P4V Diff 应通过 /usr/bin/env 执行包内的 matcha，一次调用传入左右两个参数。
+//! P4V Diff 为每个 %1 %2 单独启动一次 /usr/bin/open。LaunchServices 有时拆分甚至
+//! 重排文件，但每条事件仍有原发送进程的 audit token。仅在该身份内还原 P4V 两侧，
+//! 不按时间或到达次序配对。完整列表照常按原序打开。
 //!
 //! 安装时机：Apple 规定在 `applicationWillFinishLaunching` 里覆盖 NSApplication 的默认 odoc
 //! 处理器——启动时携带的 odoc 正好在它之后、`applicationDidFinishLaunching` 之前派发。
 //! winit 自己占着 NSApplication delegate，所以这里改为订阅该通知，不碰 winit/eframe 内部。
+mod split;
+
 use bc_gui::remote::RemoteSender;
 use bc_instance::{Request, Responder};
 use objc2::rc::Retained;
@@ -16,13 +18,50 @@ use objc2_foundation::{
     NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSString,
 };
 
+use split::{OpenId, SplitOpens};
+use std::cell::RefCell;
+
 /// `kCoreEventClass` / `kAEOpenDocuments` / `keyDirectObject`（FourCharCode）。
 const CORE_EVENT_CLASS: u32 = u32::from_be_bytes(*b"aevt");
 const OPEN_DOCUMENTS: u32 = u32::from_be_bytes(*b"odoc");
 const DIRECT_OBJECT: u32 = u32::from_be_bytes(*b"----");
 
+/// keySenderAuditTokenAttr：原始发送者，不是转发所有请求的系统服务（acat）。
+const SENDER_TOKEN: u32 = u32::from_be_bytes(*b"tokn");
+
 pub struct Ivars {
     sender: RemoteSender,
+    split: RefCell<SplitOpens>,
+}
+
+impl Ivars {
+    fn new(sender: RemoteSender) -> Self {
+        Self {
+            sender,
+            split: RefCell::default(),
+        }
+    }
+
+    fn dispatch(&self, id: Option<OpenId>, paths: Option<Vec<String>>) {
+        let single = matches!(paths.as_deref(), Some([_]));
+        let result = self.split.borrow_mut().receive(id, paths);
+        match result {
+            Ok(Some(paths)) => {
+                if single {
+                    trace(&format!("odoc p4v diff {paths:?}"));
+                }
+                open_documents(&self.sender, paths);
+            }
+            Ok(None) => {}
+            Err(message) => self.sender.show_error(message),
+        }
+    }
+}
+
+fn sender_id(event: &NSAppleEventDescriptor) -> Option<OpenId> {
+    let descriptor: Option<Retained<NSAppleEventDescriptor>> =
+        unsafe { msg_send![event, attributeDescriptorForKeyword: SENDER_TOKEN] };
+    OpenId::from_bytes(&descriptor?.data().to_vec())
 }
 
 define_class!(
@@ -60,7 +99,7 @@ define_class!(
                 Some(paths) => trace(&format!("odoc {paths:?}")),
                 None => trace("odoc rejected: invalid document list"),
             }
-            open_documents(&self.ivars().sender, paths);
+            self.ivars().dispatch(sender_id(event), paths);
         }
     }
 );
@@ -68,7 +107,7 @@ define_class!(
 /// 订阅 `NSApplicationWillFinishLaunchingNotification`，届时接管 odoc。须在事件循环启动前、
 /// 主线程调用；处理器常驻到进程结束。
 pub fn install(sender: RemoteSender) {
-    let handler = Handler::alloc().set_ivars(Ivars { sender });
+    let handler = Handler::alloc().set_ivars(Ivars::new(sender));
     let handler: Retained<Handler> = unsafe { msg_send![super(handler), init] };
     let name = NSString::from_str("NSApplicationWillFinishLaunchingNotification");
     unsafe {
@@ -89,16 +128,8 @@ pub fn trace(line: &str) {
     bc_gui::launch_log::trace(line);
 }
 
-/// 只把一条事件的完整参数交给 UI。拒绝时切回 Home 解释原因，不能让人把旧页误作新结果。
-fn open_documents(sender: &RemoteSender, paths: Option<Vec<String>>) {
-    let Some(args) = paths.filter(|paths| (2..=4).contains(&paths.len())) else {
-        sender.show_error(
-            "Open both files together. For P4V Diff, use:\n\
-             Application: /usr/bin/env\n\
-             Arguments: /Applications/Matcha.app/Contents/MacOS/matcha %1 %2",
-        );
-        return;
-    };
+/// 与命令行转交共用解析与标签页路由。
+fn open_documents(sender: &RemoteSender, args: Vec<String>) {
     let request = Request {
         cwd: std::env::current_dir().unwrap_or_default(),
         args,
@@ -137,6 +168,11 @@ mod tests {
         NSAppleEventDescriptor::descriptorWithFileURL(&url)
     }
 
+    fn listener() -> (Ivars, bc_gui::remote::RemoteInbox) {
+        let (sender, inbox) = bc_gui::remote::channel();
+        (Ivars::new(sender), inbox)
+    }
+
     fn documents(paths: &[&str]) -> Retained<NSAppleEventDescriptor> {
         let list = NSAppleEventDescriptor::listDescriptor();
         for path in paths {
@@ -146,9 +182,8 @@ mod tests {
     }
 
     #[test]
-    fn interleaved_single_documents_never_form_a_comparison() {
-        let (sender, inbox) = bc_gui::remote::channel();
-        // 实际 P4V 到达顺序：A 左、B 左、A 右、B 右。单个描述符与单项列表都不能挂起。
+    fn singles_without_an_open_identity_never_form_a_comparison() {
+        let (handler, inbox) = listener();
         for path in [
             "/tmp/README#4.md",
             "/tmp/builder#2.md",
@@ -158,7 +193,7 @@ mod tests {
             for item in [file_descriptor(path), documents(&[path])] {
                 let paths = descriptor_paths(&item);
                 assert_eq!(paths, Some(vec![path.to_owned()]));
-                open_documents(&sender, paths);
+                handler.dispatch(None, paths);
             }
         }
         let messages = inbox.drain();
@@ -168,17 +203,14 @@ mod tests {
 
     #[test]
     fn complete_events_keep_their_pairs_and_order_even_between_singletons() {
-        let (sender, inbox) = bc_gui::remote::channel();
+        let (handler, inbox) = listener();
         let pairs = [
             ["/tmp/a/索引#1.md", "/ws/a dir/索引.md"],
             ["/tmp/b/索引#2.md", "/ws/b/索引.md"],
         ];
         for paths in pairs {
-            open_documents(
-                &sender,
-                descriptor_paths(&file_descriptor("/tmp/unrelated")),
-            );
-            open_documents(&sender, descriptor_paths(&documents(&paths)));
+            handler.dispatch(None, descriptor_paths(&file_descriptor("/tmp/unrelated")));
+            handler.dispatch(None, descriptor_paths(&documents(&paths)));
         }
         let mut messages = inbox.drain().into_iter();
         for [left, right] in pairs {
@@ -197,11 +229,11 @@ mod tests {
         list.insertDescriptor_atIndex(&NSAppleEventDescriptor::descriptorWithInt32(7), 2);
         assert_eq!(list.numberOfItems(), 3);
         assert_eq!(descriptor_paths(&list), None);
-        let (sender, inbox) = bc_gui::remote::channel();
-        open_documents(&sender, descriptor_paths(&list));
-        open_documents(&sender, descriptor_paths(&documents(&[])));
-        open_documents(
-            &sender,
+        let (handler, inbox) = listener();
+        handler.dispatch(None, descriptor_paths(&list));
+        handler.dispatch(None, descriptor_paths(&documents(&[])));
+        handler.dispatch(
+            None,
             descriptor_paths(&documents(&["/a", "/b", "/c", "/d", "/e"])),
         );
         let messages = inbox.drain();
@@ -211,10 +243,10 @@ mod tests {
 
     #[test]
     fn complete_merge_event_preserves_all_roles() {
-        let (sender, inbox) = bc_gui::remote::channel();
+        let (handler, inbox) = listener();
         let paths = ["/tmp/base", "/tmp/theirs", "/tmp/mine", "/tmp/out"];
         for count in [3, 4] {
-            open_documents(&sender, descriptor_paths(&documents(&paths[..count])));
+            handler.dispatch(None, descriptor_paths(&documents(&paths[..count])));
             let open = inbox.drain().pop().unwrap().unwrap();
             let spec = open.merge.unwrap().spec;
             assert_eq!(spec.center, std::path::Path::new(paths[0]));
