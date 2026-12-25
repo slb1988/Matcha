@@ -1,6 +1,6 @@
 # CI：每日构建与正式发布（GitHub Actions）
 
-> 在 GitHub 托管机器上构建 Windows + macOS 发行包：每天自动出 nightly，按指令把指定提交发布成正式 Release。状态：已实现（本地验证：actionlint 静态检查、mac 打包与 zip 内容、版本 / 提交 / tag 校验与发布说明生成；release 工作流尚未实际运行）（2026-12-13 更新；GitHub 上 nightly 双平台已跑通：Windows 1110 个测试 / mac 全部通过，两个 zip 内容已核对；滚动发布到 `nightly` 预发布 Release 已跑通，固定链接下载的 mac 包校验和与符号链接均已核对）
+> 在 GitHub 托管机器上构建 Windows + macOS 发行包，自动更新 nightly，按指令发布正式版。状态：已实现（2026-12-26 更新）。nightly 已跑通。[v0.1.4 的 Actions 运行](https://github.com/slb1988/Matcha/actions/runs/51813647231)完成了双平台测试和打包，校验时误读仓库的 `assets/icon/`，未打标签。随后用同次构建的原始附件完成[发布](https://github.com/slb1988/Matcha/releases/tag/v0.1.4)并核对下载内容。独立目录修复已在本地验证，待下次正式发布验证线上流程。
 
 ## 功能简介
 
@@ -33,6 +33,7 @@
   1. `version` 形如 `x.y.z`，且**等于该提交 `Cargo.toml` 的版本**（不一致时先在 master 上升版再发）；
   2. `ref`（完整 / 短 SHA 或分支名，默认 `master`）必须在 master 上；
   3. tag `v<version>` 和同名 Release 都不存在。
+- **正式版附件检查**：在 runner 临时目录中汇合两个 zip 和四个 Windows 散件，不使用仓库的 `assets/`。打标签前检查名称、数量和非空性；缺件、空文件或多余条目都应阻止发布。`SHA256SUMS.txt` 只列这六个文件，Release 共七个附件。
 - **发布说明**：`notes` 输入非空就原样使用；留空则按“上一正式版（Latest）到本提交”的提交标题生成，正文以 `## 相较 <上版> 的变化` 开头，末尾附对比链接。
 - **发布后不自动升版**：CI 不往 master 推提交。发完回到本地把 `Cargo.toml` 和 `config.json` 改到下一版并提交。
 - **macOS 包未签名、未公证**：从浏览器下载后首次打开会被 Gatekeeper 拦下，到“系统设置 › 隐私与安全性”点“仍要打开”，或执行 `xattr -dr com.apple.quarantine Matcha.app`。

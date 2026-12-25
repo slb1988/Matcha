@@ -105,25 +105,38 @@ jobs:
           fetch-depth: 0
 
       # 两个 zip 以 archive: false 原样上传，skip-decompress 保持 zip 不被自动解开；
-      # Windows 散件是普通 artifact，照常解开到同一目录。
+      # Windows 散件解开到同一临时目录。不要放在 checkout 的 assets/ 下，那里有 icon/。
       - uses: actions/download-artifact@v8
         with:
           pattern: matcha-*.zip
-          path: assets
+          path: ${{ runner.temp }}/release-assets
           merge-multiple: true
           skip-decompress: true
 
       - uses: actions/download-artifact@v8
         with:
           name: release-windows-files
-          path: assets
+          path: ${{ runner.temp }}/release-assets
 
       - name: Checksums
-        working-directory: assets
+        working-directory: ${{ runner.temp }}/release-assets
         run: |
           set -euo pipefail
-          ls -la
-          sha256sum -- * > SHA256SUMS.txt
+          expected=(
+            "matcha-${TAG#v}-windows-x86_64.zip" "matcha-${TAG#v}-macos-aarch64.zip"
+            matcha.exe matcha.com matcha-comp.exe README.txt
+          )
+          shopt -s nullglob dotglob
+          actual=(*)
+          if (( ${#actual[@]} != ${#expected[@]} )); then
+            ls -la
+            echo "::error::expected ${#expected[@]} release files, found ${#actual[@]}"
+            exit 1
+          fi
+          for file in "${expected[@]}"; do
+            [[ -f "$file" && -s "$file" && ! -L "$file" ]] || { echo "::error::missing or invalid release file: $file"; exit 1; }
+          done
+          sha256sum -- "${expected[@]}" > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Release notes
@@ -161,7 +174,7 @@ jobs:
       - name: Create release
         run: |
           set -euo pipefail
-          gh release create "$TAG" --verify-tag --title "Matcha $TAG" --notes-file notes.md assets/*
+          gh release create "$TAG" --verify-tag --title "Matcha $TAG" --notes-file notes.md "$RUNNER_TEMP"/release-assets/*
           url=$(gh release view "$TAG" --json url --jq .url)
           {
             echo "### Published $TAG"
