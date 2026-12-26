@@ -2,7 +2,7 @@
 name: matcha-publish
 description: Matcha 本地构建发布（macOS 自动更新 /Applications/Matcha.app，Windows 自动更新 D:\Program Files\Matcha）；用户明确要求发布到 GitHub Releases 时，整理自上一正式版以来的中文变更说明，构建、按授权推送并核验发行包。
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
 ---
 
 # Matcha 发布
@@ -110,7 +110,9 @@ git diff $prev $sha -- CHANGELOGS.md
 $count = git rev-list --count $range
 ```
 
-按用户可感知行为合并相关提交，每条写清「哪里变了、现在怎样」；不照抄整份日志，不把纯升版当成新功能。按需看具体 diff。正文以 `## 相较 <上版> 的变化` 开头，末尾附 `[查看全部 <数量> 个提交](https://github.com/<仓库>/compare/<上版>...<本版>)`。范围为空先告知，不虚构变动。[v0.1.1 的实际说明](https://github.com/slb1988/Matcha/releases/tag/v0.1.1) 仅作格式示例。将定稿存为工作区外的 UTF-8 文件 `$notesFile`，留到发布后比对。
+按用户可感知行为合并相关提交，每条写清「哪里变了、现在怎样」；不照抄整份日志，不把纯升版当成新功能。按需看具体 diff。范围为空先告知，不虚构变动。
+
+CI 的 `notes` 和 `publish.ps1 -Notes` 都直接从第一条变更（`- **功能**：具体变化`）开始，不加版本对比标题或开场白。末尾附 `[查看全部 <数量> 个提交](https://github.com/<仓库>/compare/<上版>...<本版>)`。将定稿存为工作区外的 UTF-8 文件 `$notesFile`，留到发布后比对。
 
 按 diff 运行相关测试（例如 GUI 改动用 `cargo test --locked -p bc-gui --lib --quiet`），记录通过/跳过数。运行 `cargo xtask dist`，确认输出目录就是 `$dist`，用 `Get-ChildItem -Force $dist` 核对**恰好**上述四个非空文件，没有多余条目，且构建未弄脏工作区。测试或构建失败不发布。xtask 只组装目录；**不要手工维护或复用旧 ZIP**。
 

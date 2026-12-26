@@ -21,7 +21,7 @@ on:
         type: string
         default: master
       notes:
-        description: 发布说明（Markdown）；留空则按上一正式版以来的提交标题生成
+        description: 发布说明（Markdown），直接从变更条目开始；留空则按上一正式版以来的提交标题生成
         required: false
         type: string
         default: ""
@@ -152,8 +152,6 @@ jobs:
           if [[ -n "$prev" ]] && git merge-base --is-ancestor "refs/tags/$prev" "$SHA"; then
             count=$(git rev-list --count "$prev..$SHA")
             {
-              echo "## 相较 $prev 的变化"
-              echo
               git log --no-merges --pretty='- %s' "$prev..$SHA"
               echo
               echo "[查看全部 $count 个提交](https://github.com/$GH_REPO/compare/$prev...$TAG)"

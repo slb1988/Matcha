@@ -4,6 +4,8 @@
 
 ## 2026-12-26
 
+- **[GitHub 发布说明](docs/features/ci-nightly-and-release.md)**：直接从第一条变更开始，移除版本对比标题，保留末尾的完整提交对比链接。
+
 - **[Matcha v0.1.4](https://github.com/slb1988/Matcha/releases/tag/v0.1.4) 已发布**：提供 Windows x64、macOS Apple Silicon 两个平台的压缩包和 SHA-256 校验清单。下一开发版本为 `0.1.5`。
 
 - **[GitHub 正式发布](docs/features/ci-nightly-and-release.md)**：使用独立临时目录收集两个平台的压缩包和四个 Windows 散件，避免仓库的 `assets/icon/` 导致校验失败。打标签前检查附件是否齐全且非空。

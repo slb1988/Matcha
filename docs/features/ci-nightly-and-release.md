@@ -34,7 +34,7 @@
   2. `ref`（完整 / 短 SHA 或分支名，默认 `master`）必须在 master 上；
   3. tag `v<version>` 和同名 Release 都不存在。
 - **正式版附件检查**：在 runner 临时目录中汇合两个 zip 和四个 Windows 散件，不使用仓库的 `assets/`。打标签前检查名称、数量和非空性；缺件、空文件或多余条目都应阻止发布。`SHA256SUMS.txt` 只列这六个文件，Release 共七个附件。
-- **发布说明**：`notes` 输入非空就原样使用；留空则按“上一正式版（Latest）到本提交”的提交标题生成，正文以 `## 相较 <上版> 的变化` 开头，末尾附对比链接。
+- **发布说明**：正文直接从第一条变更开始，不加版本对比标题。`notes` 留空时，按上一正式版（Latest）以来的提交标题生成列表，末尾附完整提交对比链接；自写 `notes` 也按此格式提供，工作流原样使用。
 - **发布后不自动升版**：CI 不往 master 推提交。发布核验通过后，在本地把 `Cargo.toml` 和 `config.json` 改到下一版，运行 `cargo build -p bcompare` 刷新 `Cargo.lock`，三个文件一起提交。
 - **macOS 包未签名、未公证**：从浏览器下载后首次打开会被 Gatekeeper 拦下，到“系统设置 › 隐私与安全性”点“仍要打开”，或执行 `xattr -dr com.apple.quarantine Matcha.app`。
 - 与本地 `publish.ps1`（只发 Windows 包）并存；**同一个版本只走一条路**。
