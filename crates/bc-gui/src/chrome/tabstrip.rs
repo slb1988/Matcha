@@ -4,7 +4,8 @@
 
 use crate::chrome::{
     icons::{self, Icon},
-    theme,
+    menubar::MenuItem,
+    popup, theme,
 };
 use eframe::egui::{self, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 
@@ -19,6 +20,7 @@ const NEW_BUTTON: f32 = 26.0;
 /// 一个标签页的显示内容。
 #[derive(Clone, Debug, PartialEq)]
 pub struct TabSpec {
+    pub id: egui::Id,
     pub title: String,
     pub icon: Option<Icon>,
 }
@@ -27,7 +29,29 @@ pub struct TabSpec {
 pub enum TabEvent {
     Activate(usize),
     Close(usize),
+    CloseGroup(usize, CloseGroup),
     New,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseGroup {
+    Others,
+    Left,
+    Right,
+    All,
+}
+
+fn context_items(index: usize, count: usize) -> Vec<MenuItem> {
+    use popup::item::{action, separator};
+    vec![
+        action("New Tab", "new", true),
+        separator(),
+        action("Close Tab", "close", true),
+        action("Close Other Tabs", "others", count > 1),
+        action("Close Tabs to the Left", "left", index > 0),
+        action("Close Tabs to the Right", "right", index + 1 < count),
+        action("Close All Tabs", "all", true),
+    ]
 }
 
 /// 各标签页矩形：等分可用宽度，夹在 [MIN_TAB, MAX_TAB]；放不下的尾部被裁掉。
@@ -79,7 +103,7 @@ pub fn show(ui: &mut egui::Ui, rect: Rect, tabs: &[TabSpec], active: usize) -> O
         if tab.left() >= rect.right() {
             break;
         }
-        let id = egui::Id::unique(("matcha-tab", i));
+        let id = spec.id;
         let response = ui.interact(*tab, id, Sense::click());
         let close = close_rect(*tab);
         let close_response = ui.interact(close, id.with("close"), Sense::click());
@@ -148,7 +172,19 @@ pub fn show(ui: &mut egui::Ui, rect: Rect, tabs: &[TabSpec], active: usize) -> O
         } else if response.clicked() && !is_active {
             event = Some(TabEvent::Activate(i));
         }
-        response.on_hover_text(&spec.title);
+        let target = response | close_response;
+        if let Some(action) = popup::context_menu(&target, || context_items(i, tabs.len())) {
+            event = Some(match action.as_str() {
+                "new" => TabEvent::New,
+                "close" => TabEvent::Close(i),
+                "others" => TabEvent::CloseGroup(i, CloseGroup::Others),
+                "left" => TabEvent::CloseGroup(i, CloseGroup::Left),
+                "right" => TabEvent::CloseGroup(i, CloseGroup::Right),
+                "all" => TabEvent::CloseGroup(i, CloseGroup::All),
+                _ => unreachable!(),
+            });
+        }
+        target.on_hover_text(&spec.title);
     }
     // 底边线在活动页下断开，使其与下方内容连成一体。
     match active_rect {
@@ -189,6 +225,20 @@ pub fn show(ui: &mut egui::Ui, rect: Rect, tabs: &[TabSpec], active: usize) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn directional_commands_require_tabs_on_that_side() {
+        let enabled = |index, id: &str| {
+            context_items(index, 3)
+                .iter()
+                .find(|item| item.action_id == id)
+                .unwrap()
+                .enabled
+        };
+        assert!(!enabled(0, "left"));
+        assert!(enabled(1, "left") && enabled(1, "right"));
+        assert!(!enabled(2, "right"));
+    }
 
     #[test]
     fn layout_clamps_tab_widths_and_places_the_new_button_after_the_last_tab() {

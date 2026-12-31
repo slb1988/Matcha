@@ -211,6 +211,10 @@
   状态栏的文件修改时间、文件夹比较的本地时钟与剩余空间（`LocalFs::free_space`）、表格比较的区域格式
   （`bc_script::platform::locale_formats`）——同样在进程内完成，GUI 不启动 PowerShell 等外部进程。
   热启动首帧约 0.25 s，其中约 0.2 s 是 OpenGL 驱动初始化（glutin/WGL；wgpu 在同机实测 0.65–1.2 s，故保留 glow）。
+- **会话标签右键菜单**（`chrome/tabstrip.rs`、`app.rs`）：多页时右击顶部标签（含 × 区域）不切换活动页。
+  New Tab 同 +；Close Tab / Close Other Tabs / Close Tabs to the Left / Close Tabs to the Right
+  均以右击页为准，无目标时置灰。Close All Tabs 只留一个 Home，没有则新建；单独关闭最后一页仍退出。
+  批量关闭从左到右逐页确认未保存编辑，取消即停止，已关闭的页不恢复。
 - **未保存确认**：按钮为「Don't Save（左，危险）/ Cancel / Save（右，主）」；标题随触发动作变化
   （closing / quitting / reloading / opening another file …），列出受影响的一侧及文件名与完整路径。
   Enter = Save，Esc = Cancel；点遮罩不关闭（避免误触丢弃）。
@@ -223,6 +227,10 @@
 - 截图只来自自身 framebuffer，不读其他窗口。
 
 ## 使用与验证
+
+- 打开三个会话，右击非活动的中间页，检查 Esc 只收起菜单、Close Other Tabs 只留下该页。
+  再打开两个有未保存编辑的页，选 Close All Tabs，第一份放弃、第二份取消，应保留第二份；
+  再次全部关闭并确认后应只剩 Home，不退出。
 
 ```powershell
 cargo run --release -p bcompare -- <left> <right>

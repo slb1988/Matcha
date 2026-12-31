@@ -8,7 +8,7 @@ use crate::{
     bench_dir::DirBench,
     chrome::{
         icons::Icon,
-        tabstrip::{self, TabEvent, TabSpec},
+        tabstrip::{self, CloseGroup, TabEvent, TabSpec},
     },
     dir_view::DirCompareView,
     hex::{HexAction, HexCompareView},
@@ -204,9 +204,19 @@ impl View {
         }
     }
 }
+/// 批量关闭标记跟随标签而非下标，等待确认时新开的页不参与。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BatchClose {
+    None,
+    Queued,
+    Prompting,
+}
+
 /// 一个标签页及其在退出流程中的状态。
 pub struct Tab {
     pub view: View,
+    id: egui::Id,
+    batch: BatchClose,
     /// 退出流程已向本页发出保存确认。
     exit_asked: bool,
     /// 本页已确认可以退出（保存或放弃）。
@@ -220,8 +230,13 @@ pub struct Tab {
 }
 impl Tab {
     fn new(view: View) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // 菜单打开时即使前面的页被快捷键关闭，也不能把操作转给相邻页。
+        static NEXT_TAB: AtomicU64 = AtomicU64::new(0);
         Self {
             view,
+            id: egui::Id::unique(("matcha-tab", NEXT_TAB.fetch_add(1, Ordering::Relaxed))),
+            batch: BatchClose::None,
             exit_asked: false,
             exit_cleared: false,
             on_close: None,
@@ -871,15 +886,61 @@ impl MatchaApp {
             return;
         }
         if self.tabs[index].view.is_dirty() {
+            if self.tabs[index].batch == BatchClose::Queued {
+                self.tabs[index].batch = BatchClose::Prompting;
+            }
             self.activate(index);
             self.view_mut().request_close();
         } else {
             self.remove_tab(ctx, index);
         }
     }
-    /// 移除标签页；关闭最后一页即退出应用（命令行打开的会话关闭后进程结束）。
+    fn queue_close_group(&mut self, index: usize, group: CloseGroup) {
+        let home = self
+            .tabs
+            .iter()
+            .position(|t| matches!(t.view, View::Home(_)));
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
+            let close = match group {
+                CloseGroup::Others => i != index,
+                CloseGroup::Left => i < index,
+                CloseGroup::Right => i > index,
+                CloseGroup::All => Some(i) != home,
+            };
+            if close {
+                tab.batch = BatchClose::Queued;
+            }
+        }
+    }
+
+    fn cancel_batch(&mut self) {
+        for tab in &mut self.tabs {
+            tab.batch = BatchClose::None;
+        }
+    }
+
+    /// 在视图命令执行后推进：确认会发出 Close 并移除该页；弹框消失但页仍在即取消。
+    fn step_batch(&mut self, ctx: &egui::Context) {
+        while let Some(i) = self.tabs.iter().position(|t| t.batch != BatchClose::None) {
+            if self.tabs[i].batch == BatchClose::Prompting {
+                if !self.tabs[i].view.prompt_open() {
+                    self.cancel_batch();
+                }
+                return;
+            }
+            self.close_tab(ctx, i);
+            ctx.request_repaint();
+        }
+    }
+
+    /// 单独关闭最后一页退出应用；批量关闭最后一页则留在 Home。
     fn remove_tab(&mut self, ctx: &egui::Context, index: usize) {
         if self.tabs.len() == 1 {
+            if self.tabs[index].batch != BatchClose::None {
+                self.tabs[index] = Tab::new(View::Home(HomeView::new()));
+                self.bench = None;
+                return;
+            }
             self.exit_confirmed = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             return;
@@ -892,6 +953,7 @@ impl MatchaApp {
         self.bench = None;
     }
     fn begin_exit(&mut self, active_confirmed: bool) {
+        self.cancel_batch();
         self.exiting = true;
         if active_confirmed {
             self.tabs[self.active].exit_cleared = true;
@@ -1078,6 +1140,7 @@ impl MatchaApp {
             .tabs
             .iter()
             .map(|t| TabSpec {
+                id: t.id,
                 title: t.caption(),
                 icon: Some(t.view.icon()),
             })
@@ -1125,7 +1188,16 @@ impl MatchaApp {
                 ),
             )
         });
-        if !self.exiting {
+        // 转交来的比较可能激活新页；先让用户完成当前保存确认，避免弹框被藏在后台。
+        let prompting = self
+            .tabs
+            .iter()
+            .position(|t| t.batch == BatchClose::Prompting);
+        if let Some(index) = prompting.filter(|&i| i != self.active) {
+            self.activate(index);
+        }
+        let closing = self.exiting || prompting.is_some();
+        if !closing {
             if save_session && !self.save_dialog.open {
                 self.save_session(false);
             }
@@ -1217,6 +1289,8 @@ impl MatchaApp {
             self.window_title = title;
         }
         match self.tab_strip(ui) {
+            _ if closing => {}
+            Some(TabEvent::CloseGroup(index, group)) => self.queue_close_group(index, group),
             Some(TabEvent::Activate(index)) => self.activate(index),
             Some(TabEvent::Close(index)) => self.close_tab(&ctx, index),
             Some(TabEvent::New) => self.open_tab(View::Home(HomeView::new())),
@@ -1531,11 +1605,13 @@ impl MatchaApp {
                 }
             }
         }
+        self.step_batch(&ctx);
         self.record_recent();
         // 页面级 Esc：菜单 / 对话框 / 查找条 / 单元格编辑器等弹层已在上方各自
         // 消费 Esc；帧末仍未被消费的 Esc 关闭当前标签页（等价于 Ctrl+W：脏页先弹
         // 保存确认），关闭最后一页即退出进程——多标签时一次 Esc 只关一页。
         if !self.exiting
+            && prompting.is_none()
             && self.snapshot.is_none()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {

@@ -2,6 +2,10 @@
 
 本文件记录 Matcha 的用户可感知变动（功能、行为、修复）。每次变动追加一条，最新在最上。
 
+## 2026-12-31
+
+- **会话标签右键菜单**（[GUI 外壳](docs/features/gui-shell.md)）：可新建标签、关闭右击页、其他页、左侧或右侧页，或全部关闭回到 Home。批量关闭遇到未保存编辑逐页确认，取消即停止。
+
 ## 2026-12-25
 
 - **文本比较：查找长行中的文字会自动横向滚动**（[`docs/features/text-compare.md`](docs/features/text-compare.md)）：修复 Prev / Next 已选中匹配文字却看不见的问题。查找框可连续按 Enter / Shift+Enter，F3 / Shift+F3 同样按活动窗格查找。双箭头 **Wrap around** 开关默认开启；找不到匹配或关闭循环后已到首尾时，底部显示提示。

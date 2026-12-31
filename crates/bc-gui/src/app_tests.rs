@@ -180,6 +180,100 @@ fn tabstrip_width(count: usize) -> f32 {
         .floor()
 }
 
+fn tab_menu(ctx: &egui::Context, app: &mut MatchaApp, index: usize) -> egui::FullOutput {
+    let pos = HOME_TAB + Vec2::new(index as f32 * tabstrip_width(app.tab_count()), 0.0);
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    run(ctx, app, vec![egui::Event::PointerMoved(pos)]);
+    run(ctx, app, vec![button(true), button(false)]);
+    run(ctx, app, vec![])
+}
+
+#[test]
+fn tab_menu_targets_the_clicked_tab_without_activating_it() {
+    let ctx = egui::Context::default();
+    let mut app = home_app();
+    app.open_tab(View::TableCompare(Box::new(TableCompareView::empty())));
+    app.open_tab(View::Home(HomeView::new()));
+    let menu = tab_menu(&ctx, &mut app, 1);
+    text_at(&menu, "Close Other Tabs");
+    assert_eq!(app.active_tab(), 2);
+    esc(&ctx, &mut app);
+    assert_eq!((app.tab_count(), app.active_tab()), (3, 2));
+    let menu = tab_menu(&ctx, &mut app, 1);
+    click(&ctx, &mut app, text_at(&menu, "Close Other Tabs"));
+    assert_eq!(app.tab_count(), 1);
+    assert!(matches!(app.active_view(), View::TableCompare(_)));
+    assert!(!app.exit_confirmed);
+}
+
+#[test]
+fn tab_menu_new_close_and_directional_ranges() {
+    let ctx = egui::Context::default();
+    let mut app = home_app();
+    app.open_tab(View::TableCompare(Box::new(TableCompareView::empty())));
+    let keep = app.tabs[1].id;
+    for (index, label, count) in [
+        (0, "New Tab", 3),
+        (0, "New Tab", 4),
+        (2, "Close Tab", 3),
+        (1, "Close Tabs to the Left", 2),
+        (0, "Close Tabs to the Right", 1),
+    ] {
+        let menu = tab_menu(&ctx, &mut app, index);
+        click(&ctx, &mut app, text_at(&menu, label));
+        assert_eq!(app.tab_count(), count, "{label}");
+        assert!(app.tabs.iter().any(|tab| tab.id == keep));
+    }
+}
+
+#[test]
+fn close_all_stops_at_cancel_and_finishes_on_a_single_home() {
+    let ctx = egui::Context::default();
+    let mut app = MatchaApp::with_view(dirty_text());
+    app.open_tab(dirty_text());
+    app.open_tab(View::TableCompare(Box::new(TableCompareView::empty())));
+    let menu = tab_menu(&ctx, &mut app, 1);
+    click(&ctx, &mut app, text_at(&menu, "Close All Tabs"));
+    for label in ["Don't Save", "Cancel"] {
+        let out = run(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, text_at(&out, label));
+    }
+    assert_eq!(app.tab_count(), 2);
+    assert!(app.active_view().is_dirty());
+    assert!(!app.active_view().prompt_open());
+    let menu = tab_menu(&ctx, &mut app, 0);
+    click(&ctx, &mut app, text_at(&menu, "Close All Tabs"));
+    let out = run(&ctx, &mut app, vec![]);
+    click(&ctx, &mut app, text_at(&out, "Don't Save"));
+    assert_eq!(app.tab_count(), 1);
+    assert!(matches!(app.active_view(), View::Home(_)));
+    assert!(!app.exit_confirmed);
+}
+
+#[test]
+fn close_all_keeps_one_home_and_excludes_tabs_opened_during_confirmation() {
+    let ctx = egui::Context::default();
+    let mut app = home_app();
+    let home = app.tabs[0].id;
+    app.open_tab(View::Home(HomeView::new()));
+    app.open_tab(dirty_text());
+    let menu = tab_menu(&ctx, &mut app, 0);
+    click(&ctx, &mut app, text_at(&menu, "Close All Tabs"));
+    assert_eq!(app.tab_count(), 2);
+    assert!(app.active_view().prompt_open());
+    app.open_tab(View::TableCompare(Box::new(TableCompareView::empty())));
+    let out = run(&ctx, &mut app, vec![]);
+    click(&ctx, &mut app, text_at(&out, "Don't Save"));
+    assert_eq!(app.tab_count(), 2);
+    assert_eq!(app.tabs[0].id, home);
+    assert!(matches!(app.tabs[1].view, View::TableCompare(_)));
+}
+
 #[test]
 fn closing_a_dirty_text_tab_prompts_to_save_first() {
     let ctx = egui::Context::default();
