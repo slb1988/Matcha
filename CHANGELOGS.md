@@ -9,6 +9,19 @@
 ## 2026-12-25
 
 - **文本比较：查找长行中的文字会自动横向滚动**（[`docs/features/text-compare.md`](docs/features/text-compare.md)）：修复 Prev / Next 已选中匹配文字却看不见的问题。查找框可连续按 Enter / Shift+Enter，F3 / Shift+F3 同样按活动窗格查找。双箭头 **Wrap around** 开关默认开启；找不到匹配或关闭循环后已到首尾时，底部显示提示。
+## 2026-12-26
+
+- **[GitHub 发布说明](docs/features/ci-nightly-and-release.md)**：直接从第一条变更开始，移除版本对比标题，保留末尾的完整提交对比链接。
+
+- **[Matcha v0.1.4](https://github.com/slb1988/Matcha/releases/tag/v0.1.4) 已发布**：提供 Windows x64、macOS Apple Silicon 两个平台的压缩包和 SHA-256 校验清单。下一开发版本为 `0.1.5`。
+
+- **[GitHub 正式发布](docs/features/ci-nightly-and-release.md)**：使用独立临时目录收集两个平台的压缩包和四个 Windows 散件，避免仓库的 `assets/icon/` 导致校验失败。打标签前检查附件是否齐全且非空。
+
+## 2026-12-25
+
+- **macOS [P4V Diff](docs/features/cli-and-scripting.md#macos-p4v-diff) 保持原配置，修复多选时串错文件**：Application 仍选 `/Applications/Matcha`，Arguments 仍填 `%1 %2`。系统拆开投递文件时，以每次 `open` 的发送进程身份隔离请求，P4V 仓库版本在左、工作区文件在右。删除 3 秒按先后顺序配对的逻辑；不完整或无法确认的输入不打开比较。移除要求修改 P4V 的错误提示，Home 提示不再压住卡片。
+
+- **macOS 并发启动日志**：多选文件同时发起 Diff 时，每次启动的时间、PID 和参数整行追加到 `launch.log`，方便核对每次调用的左右路径。
 
 ## 2026-12-21
 
@@ -19,6 +32,7 @@
 - **状态栏加载耗时不再把亚秒加载显示成 `0 s`**（[`docs/features/text-compare.md`](docs/features/text-compare.md)、[`docs/features/table-compare.md`](docs/features/table-compare.md)、[`docs/features/hex-compare.md`](docs/features/hex-compare.md)）：文本、表格与十六进制比较统一以 `Load time: N ms` 显示；总耗时超过 1000 ms 才切换为 `x.xx s`。此前文本和表格使用 `Duration::as_secs()`，直接丢弃了 1 秒以内的小数部分。
 
 - **加载耗时改为端到端计时**：计时起点是应用启动时收到参数（包括窗口初始化、字体安装、文件读取和后台比较），终点是首个完整可交互帧绘制完成；上一版只统计文件读取区间，所以缓存命中时仍可能显示 `0 ms`。
+
 ## 2026-12-18
 
 - **Windows 本地发布**：现在会自动覆盖安装到 `D:\Program Files\Matcha`（`matcha.exe` / `matcha.com` / `matcha-comp.exe` / `README.txt`）并做 SHA-256 核对，不再停在 `target/dist/` 或沙箱临时目录。单独运行 `cargo xtask dist` 仍只打包，不安装。

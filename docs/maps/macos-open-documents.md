@@ -1,285 +1,317 @@
-# macOS 外部调用入口：LaunchServices“打开文档”事件 → Matcha 比较标签页
+# macOS 外部比较入口：从 P4V 选中文件到 Matcha 标签页
 
-> 本地图描述 2026-12-11 之后（提交 `d7ea2d3`）的现状。行号以该提交为准；代码挪动后以函数名搜索为准。
-> 来龙去脉见交接卡 [2026-12-11-macos-p4v-open-documents-pairing](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md)。
+> 代码基线 `0a51bc1`，2026-12-25。路径均相对仓库根。本文解释现在如何工作；[并发错配交接卡](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md)保留现场、受控实验、完整脚本与四项未验证边界。旧卡中的 3 秒窗口已经删除。
 
-## 它是什么
+**现场首先看左右完整路径。** 路径不同于期望时不要保存、复制或合并。先确认输入是否正确，再判断文本内容是否对齐。这个入口负责把输入交给正确的标签页，不负责对齐文本行。
 
-macOS 上，P4V、Finder“打开方式”、`open -a Matcha.app a b` 都不通过命令行参数把文件交给 Matcha，而是由 LaunchServices 发“打开文档”Apple Event（下称 **odoc**，`kCoreEventClass='aevt'` / `kAEOpenDocuments='odoc'`）。这块东西负责：
+## 入口与责任边界
 
-1. **让系统肯投递**：Matcha.app 的 `Info.plist` 声明能打开任意文件和文件夹（`tools/xtask/src/main.rs:155–:164`）。
-2. **在进程里接住 odoc**：`apps/bcompare/src/mac_open.rs` 在 `applicationWillFinishLaunching` 时向 `NSAppleEventManager` 注册处理器，把事件里的文件 URL 转成路径。
-3. **把拆开投递的文件配回一对**：两个文件不在同一目录时系统发两条单文件 odoc；`Pairing`（`mac_open.rs:40–:63`）3 秒内把它们配成 `[先到, 后到]`。
-4. **交给已有的“转交”路径开标签页**：`open_documents`（`apps/bcompare/src/main.rs:480`）把路径包成和“第二个实例转交参数”完全相同的 `Request`，调用 `accept`（`main.rs:494`）→ `RemoteOpen` → UI 线程 `open_remote` 开比较。
-5. **诊断**：每次启动的 argv 与每条 odoc 写进 `~/Library/Logs/Matcha/launch.log`（`mac_open.rs:126` → `crates/bc-gui/src/launch_log.rs`；Options › Logging 可关，默认开）。
-
-输入：LaunchServices 发来的 odoc（文件 URL 列表），或命令行参数。
-输出：Matcha 窗口里的比较（或合并）标签页；一行行诊断日志。
-
-只在 macOS 编译（`main.rs:43–:44` `#[cfg(target_os = "macos")] mod mac_open;`）。Windows 不经过这里。
-
-### 四条“把文件交给 Matcha”的通道
-
-| 通道 | 谁会这样做 | 文件在哪 | Matcha 现在的表现 |
-|---|---|---|---|
-| 直接执行 `…/MacOS/matcha a b` | 终端、脚本 | argv | 新进程新窗口开比较（macOS 无单实例） |
-| `open -a Matcha.app --args a b`，Matcha **未运行** | 少数工具 | argv | 同上 |
-| `open -a Matcha.app --args a b`，Matcha **已运行** | 少数工具 | **被系统丢弃** | 只把窗口提到前台（Matcha 无能为力） |
-| `open -a Matcha.app a b`（**P4V 实测**）、Finder 打开方式 | P4V、Finder | odoc 事件（可能拆成多条） | 本地图描述的路径：开比较标签页 |
-
-### 容易混淆的东西
-
-| 名字 | 是什么 | 不是什么 |
+| 用户操作 | 收到什么 | 应有结果与代码证据 |
 |---|---|---|
-| odoc 事件 | LaunchServices 发给 app 的 Apple Event，文件列表在 `keyDirectObject('----')` 参数里 | 不是命令行参数；冷启动时 argv 为空 |
-| `CFBundleDocumentTypes` | Info.plist 里“我能打开哪些文件”的声明；没有它系统直接弹“X cannot open files in the Y format” | 不是“默认打开程序”；`LSHandlerRank=Alternate` 保证不抢默认 |
-| `Handler`（ObjC 类 `MatchaOpenDocumentsHandler`） | 本模块自定义的 NSObject 子类，既是通知观察者，也是 odoc 处理器 | 不是 `NSApplication` 的 delegate（delegate 归 winit 的 `WinitApplicationDelegate`） |
-| `Pairing` | 把两条单文件 odoc 配成一对 | 不收集 3 个以上的文件；不按路径判断左右 |
-| `open_documents` | odoc → `Request` → `accept` 的适配函数 | 不是单实例转交：没有管道、没有第二个进程 |
-| 单实例（`bc-instance`） | Windows 上：互斥体 + 命名管道，后来的进程把参数转交给常驻进程 | **macOS 上是空实现**：`claim` 总返回 Primary（`crates/bc-instance/src/lib.rs:155–:159`），`connect` 返回 Unsupported（`:194–:200`），每个进程都自己开窗口 |
-| “已运行时开新标签页” | macOS 上靠 **LaunchServices 把 odoc 投给已在运行的 Matcha.app 进程** | 不是靠 `bc-instance` |
-| `launch.log` | `~/Library/Logs/Matcha/launch.log`，诊断日志；Options › Logging 可关、可改位置和大小上限（默认开、256 KB，`logging.launch-log*`），写入在 `crates/bc-gui/src/launch_log.rs` | 不是崩溃日志；只记 `start` 和 `odoc` 两类行 |
+| [P4V Diff](../features/cli-and-scripting.md#macos-p4v-diff)：Application 仍是 `/Applications/Matcha`（选择 `Matcha.app`），Arguments 仍是 `%1 %2` | 本机 P4V 对每对文件执行一次 `/usr/bin/open -a /Applications/Matcha.app L R`。App 冷启动可为 `args=[]`；文件在一个或多个 `odoc` 中 | 同一个窗口打开或激活正确的比较。**用户要求保留原配置**，不是要求模仿某个未证实的内部算法。[现场和约束](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#摘要)；`apps/bcompare/src/main.rs:69–83,389–403`、`apps/bcompare/src/mac_open.rs:90–103`。 |
+| Finder“打开方式”或 `open -a Matcha.app L R` | 同为 LaunchServices 打开文档事件。一个事件的直接参数可以是列表或单个文件 URL | 完整列表按原序；不把 Finder 多次单独打开拼成比较。**不是任意两个单文件事件都能还原**。`apps/bcompare/src/mac_open.rs:142–159`、`apps/bcompare/src/mac_open/split.rs:12–36,52–85`。 |
+| 直接执行 `/Applications/Matcha.app/Contents/MacOS/matcha L R` | 本次进程的 `argv` 就有两条路径；`open -a … --args` 只在新启动进程时有传参机会 | 直接命令行可以做对照，不能证明热启动 App 的事件入口正常。[历史验证](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md#怎么验证的)；`apps/bcompare/src/main.rs:75–98,174–180`、`apps/bcompare/src/routing.rs:159–199,323–328`。 |
 
-## 为什么是现在这样
+**三种“同一个”各有用途：**
 
-| 决定 | 更直觉的做法 | 取舍 | 谁定的 |
-|---|---|---|---|
-| 声明 `public.item`、`Viewer`、`LSHandlerRank=Alternate` | 学 Beyond Compare 用 `CFBundleTypeExtensions=["*"]` | `public.item` 是现代 UTI 写法，覆盖文件和文件夹；`Alternate` 只进“打开方式”列表、不抢默认 | AI（[交接卡](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md) 决定 1） |
-| 订阅 `NSApplicationWillFinishLaunchingNotification`，再用 `NSAppleEventManager` 覆盖 odoc 处理器 | 实现 `application:openURLs:` delegate 方法 | delegate 归 winit（`WinitApplicationDelegate` 只实现 didFinishLaunching/willTerminate），类在 `eframe::run_native` 内部注册后立即 `run`，没有插手时机；通知可由任何对象订阅，Apple 文档规定的覆盖时机正是 willFinishLaunching——启动携带的 odoc 在它之后、didFinishLaunching 之前派发 | AI（决定 2） |
-| `msg_send!` 直接传 `u32` FourCharCode | 用 `objc2-foundation` 的强类型方法 | 强类型版需要 `objc2-core-services` 特性和额外 crate | AI（决定 3） |
-| odoc 走 `accept` + `Responder::new(io::sink())` | 在 `mac_open` 里直接构造 `RemoteOpen` | 复用全部解析／路由（2 = 比较，3/4 = 合并，同一对路径复用已开标签页）；代价是解析错误被静默吞掉 | AI（决定 4） |
-| 所有 `run_gui` 路径都安装处理器（含 `/solo`、开发运行） | 只在单实例 Primary 时装 | macOS 上每个进程都是 Primary，都可能收到 odoc；没有通道时自建 channel | AI（决定 5） |
-| 配对：3 秒、先到为左、孤立单文件不开东西 | 收集静默窗口内所有文件再一次交出 | 实测间隔 13–183 ms；P4V Diff 只有两个文件；收集法会给每次 Diff 加固定延迟。**代价：P4V Merge（4 个文件）会被配错**，待拍板 | AI（决定 6），合并问题待你拍板 |
-| 诊断日志常开 | 环境变量开关 | 一次小文件追加写；这次问题就是靠它定位的 | AI（决定 7），待你拍板 |
+- 同一个 **Matcha 接收进程**：`launch.log` 行首 `pid=`。只用来分辨实例；四条交错事件正常情况下都在一个 PID 下。`crates/bc-gui/src/launch_log.rs:69–77`。
+- 同一个 **原发送进程**：系统只读属性 `keySenderAuditTokenAttr`（关键字 `tokn`）。`OpenId` 比较完整 32 字节，包含进程代次；不打印原值。它标识进程，**不是**通用请求 ID。本场景能用，是因为 P4V 每次 Diff 各起一次 `open`。[同次稳定、跨次不同的实测](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#从结果倒查输入)；`apps/bcompare/src/mac_open.rs:29–30,61–65`、`apps/bcompare/src/mac_open/split.rs:5–36`。
+- 同一个 **比较页**：只在输入已经组成有序对后，比较两侧的规范路径。左、右互换是不同的比较，同名不是同一文件。`crates/bc-gui/src/app.rs:298–309,570–582`。这个判断不能倒过来用来给散落事件找另一半。
 
-## 模块关系
+## 谁持有状态
 
 ```mermaid
-flowchart LR
-    subgraph pkg["打包 tools/xtask"]
-        IP["info_plist()<br/>CFBundleDocumentTypes"]
-    end
-    subgraph app["apps/bcompare"]
-        MAIN["main.rs<br/>main / run_gui / single_instance"]
-        OD["main.rs<br/>open_documents"]
-        ACC["main.rs<br/>accept"]
-        MO["mac_open.rs<br/>install / Handler / Pairing / trace"]
-    end
-    subgraph gui["crates/bc-gui"]
-        RM["remote.rs<br/>RemoteSender / RemoteInbox / RemoteOpen"]
-        APP["app.rs<br/>MatchaApp::poll_remote / open_remote"]
-    end
-    subgraph sys["macOS"]
-        LS["LaunchServices"]
-        AEM["NSAppleEventManager"]
-        NC["NSNotificationCenter"]
-    end
-    IP -->|"写进 Matcha.app"| LS
-    MAIN -->|"install(回调)"| MO
-    MO -->|"addObserver"| NC
-    MO -->|"setEventHandler odoc"| AEM
-    LS -->|"odoc"| AEM
-    AEM -->|"handleOpenDocuments"| MO
-    MO -->|"on_open(paths)"| OD
-    OD --> ACC
-    ACC -->|"RemoteSender::send"| RM
-    RM -->|"RemoteInbox::drain"| APP
+classDiagram
+    class Handler
+    class Ivars {
+        RemoteSender sender
+        RefCell split
+        dispatch()
+    }
+    class SplitOpens {
+        VecDeque recent
+        receive()
+    }
+    class OpenId
+    class RemoteSender
+    class RemoteInbox
+    class MatchaApp
+    Handler *-- Ivars : ivars
+    Ivars *-- SplitOpens : split
+    SplitOpens --> OpenId : recent
+    Ivars *-- RemoteSender : sender
+    RemoteSender ..> RemoteInbox : mpsc
+    MatchaApp *-- RemoteInbox : remote
 ```
 
-## 主路径：P4V Diff，Matcha 未运行（冷启动）
+| 图中关系 | 职责与故障定位 |
+|---|---|
+| `Handler` → `Ivars` | 每个 GUI 进程安装一次。观察者和事件管理器不持有强引用，因此安装函数保留对象到进程结束；不是每个标签页各装一次。`apps/bcompare/src/mac_open.rs:32–43,67–87,109–123`。 |
+| `Ivars` → `SplitOpens` → `OpenId` | AppKit 回调内只借用状态完成一次 `receive`，释放 `RefCell` 借用后再转交 UI。存的是各身份自己的第一项或“已关闭”标记，不是全局一个待配文件。`apps/bcompare/src/mac_open.rs:45–57`、`apps/bcompare/src/mac_open/split.rs:40–85`。 |
+| `Ivars` → `RemoteSender` → `RemoteInbox` → `MatchaApp` | 进程内 `mpsc` 传 `Result<RemoteOpen,String>`；已有关联的 egui 上下文就唤醒，尚未建窗先入队，`attach` 后触发重绘。`crates/bc-gui/src/remote.rs:24–94`、`crates/bc-gui/src/lib.rs:115–125`、`crates/bc-gui/src/app.rs:466–478`。 |
 
-真实场景：P4V 对 `audit-flowgraph.js` 做 Diff。P4V 执行
-`/usr/bin/open -a /Applications/Matcha.app /tmp/sun(p4v)/…/audit-flowgraph#1.js /Users/sun/Perforce/…/audit-flowgraph.js`。
+**容易看错的调用链。** `single_instance`、`accept` 的确出现在代码里，但非 Windows 的 `claim` 返回 Primary、`serve` 不监听。热启动把事件送到原 App 的是 LaunchServices；此处只复用请求解析和 UI 队列，没有另一进程走 Windows 命名管道。`crates/bc-instance/src/lib.rs:147–176`、`apps/bcompare/src/main.rs:414–441`。`/solo`、开发运行走独立窗口时，`run_gui` 仍会为 odoc 补通道（`apps/bcompare/src/main.rs:389–403`）。[早期入口定位](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md#怎么解决的)。
+
+## 主路径：一次多选，两次调用，四次交付
+
+选择 A = `README.md`（仓库 `README#4.md`），B = `pl-pcg-world-partition-builder.md`（仓库 `pl-pcg-world-partition-builder#2.md`）。下图按[验收日志](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#逐步复现)里的 **B 仓库、A 仓库、B 工作区、A 工作区** 展开。`A`、`B` 是说明用代号，不是日志里可见的系统身份。两个 `open` 和身份之间的对应来自独立探针对照，不能从这四个时间戳反算出来。
 
 ```mermaid
 sequenceDiagram
-    participant P4V
-    participant LS as LaunchServices
-    participant M as main()
-    participant RG as run_gui
-    participant MO as mac_open (Handler)
-    participant AK as AppKit/winit
-    participant OD as open_documents/accept
-    participant UI as MatchaApp
-
-    P4V->>LS: /usr/bin/open -a Matcha.app L R
-    LS->>LS: 查 CFBundleDocumentTypes（public.item 命中）
-    LS->>M: 启动 MacOS/matcha，argv 为空
-    M->>M: trace("start ppid=1 args=[]")
-    M->>M: route → Route::SingleInstance → single_instance
-    M->>RG: Primary：channel()，sender 克隆给监听，(sender, inbox) 交 run_gui
-    RG->>MO: install(回调持有 sender)
-    MO->>MO: 建 Handler，订阅 WillFinishLaunching
-    RG->>AK: bc_gui::run_with_remote(options, Some(inbox))
-    AK->>MO: applicationWillFinishLaunching 通知
-    MO->>AK: setEventHandler(odoc → handleOpenDocuments)
-    LS->>MO: odoc [L]
-    MO->>MO: trace("odoc [L]")；Pairing.push → None（挂起 L）
-    LS->>MO: odoc [R]（+183 ms）
-    MO->>MO: trace("odoc [R]")；Pairing.push → Some([L, R])
-    MO->>OD: on_open([L, R])
-    OD->>OD: Request{cwd, args:[L,R], wait:false} → accept
-    OD->>OD: CliArgs::parse_in → Invocation::Files(L, R)
-    OD->>UI: RemoteSender::send(RemoteOpen{left:L, right:R})（UI 未建，排队）
-    AK->>UI: didFinishLaunching → 建窗口，attach_remote → request_repaint
-    UI->>UI: logic → poll_remote → drain → open_remote
-    UI->>UI: comparison_view(L, R) → open_tab；Focus
+    participant P as P4V
+    participant O as /usr/bin/open（每对一个进程）
+    participant L as LaunchServices
+    participant M as main / run_gui
+    participant H as Handler / Ivars
+    participant S as SplitOpens
+    participant Q as accept / RemoteSender
+    participant U as MatchaApp
+    P->>O: 1. 分别交给两个进程 L_B R_B 和 L_A R_A
+    O->>L: 2. open -a Matcha.app（两次）
+    opt 冷启动
+        L->>M: 3. 启动 App，args=[]
+        M->>H: 4. install，通知到达时注册 odoc
+    end
+    L->>H: 5. B 仓库路径
+    H->>S: 6. receive(B, B左)，仅记 B
+    L->>H: 7. A 仓库路径
+    H->>S: receive(A, A左)，另记 A
+    L->>H: 8. B 工作区路径
+    H->>S: receive(B, B右)
+    S-->>H: 9. B 已关闭，返回 B左 B右
+    H->>Q: 10. 记录最终对，open_documents
+    Q->>U: 11. RemoteOpen(B左, B右)
+    L->>H: 12. A 工作区路径
+    H->>S: receive(A, A右)
+    S-->>H: A 已关闭，返回 A左 A右
+    H->>Q: open_documents
+    Q->>U: RemoteOpen(A左, A右)
+    U->>U: 13. poll_remote，复用或打开标签页
 ```
 
-逐跳：
+图中 `Q → U` 是投递，不表示 UI 已同步绘制；UI 可能在两个请求之间就处理第一个。哪一页最后激活不影响每一页内部的左右顺序。
 
-| # | 位置 | 传了什么 / 状态怎么变 |
+| 跳 | 数据和状态变化 | 入口或断点 |
 |---|---|---|
-| 1 | `tools/xtask/src/main.rs:155–:164` | 打包时写入 `CFBundleDocumentTypes`；`lsregister` 后 LaunchServices 认为 Matcha 能开 `public.item`。缺了它，第 2 跳就弹“cannot open files in the … format”，Matcha 根本不会启动 |
-| 2 | （系统） | P4V 的 `open -a` 让 LaunchServices 启动 `Contents/MacOS/matcha`，**argv 为空**，父进程是 launchd（ppid=1） |
-| 3 | `apps/bcompare/src/main.rs:75–:80` | `mac_open::trace` 记 `start ppid=1 args=[]` |
-| 4 | `apps/bcompare/src/routing.rs:185–:197` | 没有参数、没有开发开关 → `Route::SingleInstance`（routing 测试 `routed(&[]) == SingleInstance`，`routing.rs:400`） |
-| 5 | `apps/bcompare/src/main.rs:174–:180` → `:415` | `single_instance(launch, args=[], wait=false)`；macOS 上 `bc_instance::claim` 恒为 Primary（`crates/bc-instance/src/lib.rs:155–:159`） |
-| 6 | `apps/bcompare/src/main.rs:425–:431` | `bc_gui::remote::channel()` 得到 `(sender, inbox)`；`sender.clone()` 给 `bc_instance::serve`（macOS 上是空实现，立即 `Ok`），原件和 inbox 一起交 `run_gui` |
-| 7 | `apps/bcompare/src/main.rs:389–:399` | `run_gui`：macOS 分支 `mac_open::install(move \|paths\| open_documents(&sender, paths))`，`remote = Some(inbox)` |
-| 8 | `apps/bcompare/src/mac_open.rs:105–:121` | 建 `Handler`（ivars：回调 + `RefCell<Pairing>`），订阅 `NSApplicationWillFinishLaunchingNotification`，`mem::forget` 常驻 |
-| 9 | `crates/bc-gui/src/lib.rs:114–:125` | `eframe::run_native`：winit 建事件循环、设自己的 delegate、`[NSApp run]` → `finishLaunching` |
-| 10 | `apps/bcompare/src/mac_open.rs:73–:84` | 收到 willFinishLaunching 通知：`NSAppleEventManager setEventHandler:self andSelector:handleOpenDocuments:withReplyEvent: forEventClass:'aevt' andEventID:'odoc'`，覆盖 AppKit 默认处理器 |
-| 11 | `apps/bcompare/src/mac_open.rs:88–:99` → `:151–:172` | 第一条 odoc：取 `'----'` 参数 → 列表 1 项 → `fileURLValue().path()` → `["/private/tmp/sun(p4v)/…#1.js"]`（注意 `/tmp` 被解析成 `/private/tmp`） |
-| 12 | `apps/bcompare/src/mac_open.rs:94` | `trace("odoc [L]")` |
-| 13 | `apps/bcompare/src/mac_open.rs:48–:62` | `Pairing.push(now, [L])`：单文件、无挂起 → `pending = Some((now, L))`，返回 `None` |
-| 14 | 同上 | 第二条 odoc（+183 ms）：单文件、有挂起且 ≤ 3 s → 返回 `Some([L, R])`，`pending` 已被 `take()` 清空 |
-| 15 | `apps/bcompare/src/mac_open.rs:96–:98` → `main.rs:480–:490` | 回调 → `open_documents`：`Request { cwd: 进程 cwd（LaunchServices 启动时为 /）, args: [L, R], wait: false }`，`Responder::new(io::sink())` |
-| 16 | `apps/bcompare/src/main.rs:494–:546` | `accept`：`CliArgs::parse_in` → 两个绝对路径；在 unix 上 `/` 开头且不是已知开关的参数按路径处理（`crates/bc-script/src/cli.rs:596`）→ `Invocation::Files(L, R)`；`comparison_pair` → `(Some(L), Some(R))`；`sender.send(RemoteOpen{…, done: None})`；回复 0 写进 sink |
-| 17 | `crates/bc-gui/src/remote.rs:44–:50` | `send`：进 mpsc；此时 UI 还没建，`waker` 为空，不唤醒——请求排队 |
-| 18 | `crates/bc-gui/src/lib.rs:121` → `crates/bc-gui/src/app.rs:441–:444` → `remote.rs:61–:64` | 窗口建好后 `attach_remote`：记下 `egui::Context`，`request_repaint()`，排队的请求下一帧被处理 |
-| 19 | `crates/bc-gui/src/app.rs:1579–:1581` → `:446–:451` | 每帧 `logic` → `poll_remote` → `drain` → `open_remote` |
-| 20 | `crates/bc-gui/src/app.rs:505–:531` | 不是已开的同一对 → `comparison_view(ctx, home::routed(L, R))` → `open_tab`；最后 `Minimized(false)` + `Focus`（`:539–:540`） |
+| 1–2 | 操作系统按包声明决定能否交文件。`public.item`、Viewer、Alternate 使 App 可被选择，不抢默认程序。声明不控制系统是否把一对拆开。 | `tools/xtask/src/main.rs:143–169,359–392`；[调用实证](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md#怎么验证的)。 |
+| 3 | `main` 先记录 argv，空位置参数不是失败。进入 `single_instance`，创建 sender/inbox。没有启动文件对、合并或会话时先准备 Home。热启动不要求有新的 `start`。 | `apps/bcompare/src/main.rs:69–83,174–180,414–431`、`crates/bc-gui/src/app.rs:343–356,694–715,747–797`。 |
+| 4 | 在事件循环前 `install` 订阅 `NSApplicationWillFinishLaunchingNotification`。通知到达时用 `NSAppleEventManager` 接管 `aevt` / `odoc`，而非替换 winit 的 delegate。过早注册可能被覆盖，过晚则漏启动事件。 | `apps/bcompare/src/main.rs:394–402`、`apps/bcompare/src/mac_open.rs:7–9,75–87,109–123`；[安装时机来源](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md#怎么解决的)。 |
+| 5 | `handle_open_documents` 读 `keyDirectObject`（`----`）。单个描述符或从 1 开始的列表逐项转为绝对文件路径。`collect` 收集的是 `Option`，任一坏项让整条列表失效，先记录输入。 | `apps/bcompare/src/mac_open.rs:90–103,141–159`。 |
+| 6–7 | `sender_id` 读取原发送者，`OpenId::from_bytes` 做来源检查。依次插入 `(B,Some(B左))`、`(A,Some(A左))`，每次返回 `Ok(None)`，不启动计时器，不调用 UI。 | `apps/bcompare/src/mac_open.rs:45–65`、`apps/bcompare/src/mac_open/split.rs:12–36,71–80`。 |
+| 8–9 | B 的第二项只查 B。先 `take()`，令 B 条目变成 `(B,None)`，再检查第二条确实是单项、两条的临时侧标志一真一假。返回有序对，A 仍等待。若 B 工作区先到也返回相同顺序。 | `apps/bcompare/src/mac_open/split.rs:57–69,89–97`。 |
+| 10 | `dispatch` 在这次输入是单文件且形成完整对时记 `odoc p4v diff`，随后 `open_documents` 构造 `Request { cwd, args, wait:false }`，用 `io::sink()` 接回复。**日志在解析、读文件和开页之前**。 | `apps/bcompare/src/mac_open.rs:45–57,132–139`。 |
+| 11 | `accept` 解析参数并拒绝不支持的调用。`infer` 区分文件对、目录对或三方合并（第 4 个路径是输出）；取出左右，非等待请求 `done=None`，压入队列。 | `apps/bcompare/src/main.rs:478–517`、`crates/bc-script/src/cli.rs:158–182,628–680`、`apps/bcompare/src/routing.rs:250–274,282–305,323–328`、`crates/bc-gui/src/remote.rs:47–66`。 |
+| 12 | 同样流程只消费 A，B 不会再被考虑；两对的相对完成次序不固定。 | `apps/bcompare/src/mac_open/split.rs:52–69,115–151`。 |
+| 13 | `logic` → `poll_remote` → `open_remote`。先比较已打开页的两个有序路径键。新对才交给 `home::routed` 和 `comparison_view`；文本视图依次读左右，保存原路径。第一对替换唯一 Home，另一对追加。 | `crates/bc-gui/src/app.rs:1628–1629,471–478,522–582,1015–1034`、`crates/bc-gui/src/home.rs:48–76`、`crates/bc-gui/src/text/view.rs:238–247`。 |
 
-### 分支：Matcha 已运行（热）
-
-第 2–10 跳不发生：LaunchServices 把 odoc 直接投给正在运行的 Matcha.app 进程（处理器已装好）。第 11–20 跳相同，只是第 17 跳 `waker` 已有 context，`send` 立即 `request_repaint()` 唤醒 UI。实测两条 odoc 间隔 13 ms，同一进程新开标签页。
-
-### 分支：同一目录的两个文件 / Finder 一次选中两个
-
-系统只发**一条** odoc，列表里两项（`descriptor_paths` 走 `1..=count`，`mac_open.rs:142–:146`）。`Pairing.push` 收到 2 个文件 → 清掉挂起、原样交出（`:49–:52`）。
-
-### 失败路径：修复前发生了什么（用于理解症状）
+## 分支：本次事件能否给出一次完整操作
 
 ```mermaid
 flowchart TD
-    A["P4V: open -a Matcha.app L R"] --> B{"Info.plist 有<br/>CFBundleDocumentTypes?"}
-    B -- "没有（254f32a 之前）" --> C["系统弹框：Matcha cannot open files<br/>in the “Markdown” format；Matcha 不启动"]
-    B -- 有 --> D{"进程里有<br/>odoc 处理器?"}
-    D -- "没有" --> E["文件被丢弃：只开 Home"]
-    D -- 有 --> F{"L、R 同一目录?"}
-    F -- 是 --> G["一条 odoc [L, R] → 比较"]
-    F -- "否（P4V 必然如此）" --> H{"有 Pairing?<br/>（d7ea2d3 之后）"}
-    H -- "没有（d7ea2d3 之前）" --> I["两条单文件 odoc，各自 accept：<br/>Invocation::Single → open_remote 的 _ 分支<br/>只发 Focus → 只看到 Home"]
-    H -- 有 --> J["配成 [L, R] → 比较"]
+    E[handle_open_documents] --> D[descriptor_paths 和 sender_id]
+    D --> R{recent 已有该身份吗}
+    R -->|是| P{有待收项且这次也是单项吗}
+    P -->|否| X[show_error]
+    P -->|是| T{恰好一个 p4v_temp 吗}
+    T -->|否| X
+    T -->|是| S[仓库在左 工作区在右]
+    R -->|否| N{有效路径数量}
+    N -->|两到四项| F[保留事件内原序]
+    N -->|无效或其他数量| X
+    N -->|一项| I{有可用 OpenId 吗}
+    I -->|否| X
+    I -->|是| W[记下第一项 本次不投递]
+    S --> A[open_documents]
+    F --> A
 ```
 
-单文件为什么只提前台：`CliArgs` 对一个路径解析成 `Invocation::Single`（`crates/bc-script/src/cli.rs:209`），`comparison_pair` 只认 `Files`/`Folders`（`apps/bcompare/src/routing.rs:323–:328`），于是 `RemoteOpen{left: None, right: None}` 进 `open_remote` 的 `_` 分支（`crates/bc-gui/src/app.rs:533–:537`），之后只有 `Focus`（`:540`）。
+| 分支 | 准确行为和反例 | 代码 |
+|---|---|---|
+| 无法解码 | 空列表、非文件 URL、非绝对路径或任一项无效，不允许 `filter_map` 丢坏项。否则三方会失去一个角色后被解释为两方。 | `apps/bcompare/src/mac_open.rs:95–102,142–159,227–241`。 |
+| 无可用身份 | 缺属性、字节数不对、全零、活着但不是 `/usr/bin/open`，或查询错误不是 `ESRCH`：不给 `OpenId`。完整列表仍可用；单文件不能关联。 | `apps/bcompare/src/mac_open.rs:61–65`、`apps/bcompare/src/mac_open/split.rs:12–36,81–85`。 |
+| 已退出 | 冷启动常见 `proc_pidpath_audittoken` 返回非正数且 `errno=ESRCH`。保留系统给的身份，但**不能证明**程序路径；成功返回时不能用残留 errno 判失败。[验证限制](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-sender)。 | `apps/bcompare/src/mac_open/split.rs:24–36`。 |
+| 新身份、完整事件 | 两个文件或目录按原序比较，包括两份临时版本；三/四条按参数次序进入合并。若有可用身份也记成已关闭。没有把 4 个文件分成两次 Diff 的规则。 | `apps/bcompare/src/mac_open/split.rs:71–85`、`crates/bc-script/src/cli.rs:654–680`。 |
+| 已有身份 | **先查历史再看数量。** 已关闭就拒绝；若挂着一项，下一条必须恰好有一项。坏列表、重复事件或混合批次不允许保留先前路径等第三次补救。 | `apps/bcompare/src/mac_open/split.rs:57–69,154–189`。 |
+| 确定左右 | 仅在同一身份的两条单项中调用 `p4v_temp`：剥掉 `/tmp/` 或 `/private/tmp/`，要求第一段以 `(p4v)` 结尾且余下部分含 `/`。恰有一侧匹配才放左。**不比较文件名、不查 P4 服务端，也不验证另一侧确属工作区。** `[临时,临时]`、`[普通,普通]` 拒绝；它不是任意反向 Diff 或拆分 Merge 协议。[角色边界](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-roles)。 | `apps/bcompare/src/mac_open/split.rs:64–69,89–97`。 |
 
-## Pairing 的状态
+### 一个身份的生命周期
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Empty
-    Empty --> Pending: 单文件 P（记下时间）
-    Pending --> Empty: 单文件 Q，距 P ≤ 3 s / 交出 [P, Q]
-    Pending --> Pending: 单文件 Q，距 P > 3 s / 丢弃 P，改挂 Q
-    Pending --> Empty: ≥2 个文件的事件 / 原样交出，丢弃 P
-    Empty --> Empty: ≥2 个文件的事件 / 原样交出
-    Empty --> Empty: 空事件 / 忽略
-    Pending --> Empty: 空事件 / 丢弃 P
+    state "不在 recent 中" as Unseen
+    state "等待：Some(path)" as Waiting
+    state "关闭：None" as Closed
+    [*] --> Unseen
+    Unseen --> Waiting: 新身份和单项
+    Unseen --> Closed: 完整列表或坏列表
+    Waiting --> Closed: take 后通过或拒绝
+    Closed --> Closed: 同身份再次投递则拒绝
+    Waiting --> Unseen: 达容量被淘汰
+    Closed --> Unseen: 达容量被淘汰
 ```
 
-代码：`apps/bcompare/src/mac_open.rs:48–:62`；测试 `:198` 起三个 `Pairing` 测试。
-注意最后一条：空事件也走 `paths.len() != 1` 分支，会清掉挂起的一半（`:49–:51`）。实际上 `handle_open_documents` 不会因为空事件提前返回。
+- 只对有 `OpenId` 的记录画状态。`recent` 中的 `None` 表示**关闭**，`receive` 返回 `Ok(None)` 表示**尚未收齐**，`paths=None` 表示**解析失败**。混淆三个 `None` 会导致重复消费或把等待当错误。`apps/bcompare/src/mac_open/split.rs:45–85`、`apps/bcompare/src/mac_open.rs:45–57`。
+- 第一个有效单项只挂在自己的身份下；少一半可能只看见 Home 或原来的标签页，没有超时弹框。最多 **1024 个身份**，包含已关闭的标记，查找为有界线性扫描。每个新身份插入前按先入先出淘汰，不按命中或时间更新。很迟的后半条会被当成新单项，可能漏开；旧条目不会借给别的身份。关闭标记只在保留期间阻止重放。`apps/bcompare/src/mac_open/split.rs:40–47,57–60,71–80,174–189`。[容量选择](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#摘要)。
 
-## 不变量
+## 确定输入以后：界面与失败路径
 
-1. **Info.plist 必须声明文档类型。** 破坏后：系统在 Matcha 启动前弹“cannot open files in the … format”。保护：xtask 测试断言 `CFBundleDocumentTypes`、`public.item`、`Alternate`（`tools/xtask/src/main.rs:380–:382`）。改 Info.plist 后已安装的 app 要 `lsregister -f` 才生效。
-2. **odoc 处理器必须在 `applicationWillFinishLaunching` 时（或之后、启动 odoc 派发之前）注册。** 早于它可能被 AppKit 的默认处理器覆盖；晚于 didFinishLaunching 会漏掉启动时那条 odoc。保护：只靠 `install` 在 `run_with_remote` 之前调用（`main.rs:396–:399`）。
-3. **`Handler` 对象必须活到进程结束。** 通知中心和 Apple Event 管理器都不持有强引用；被释放后收到事件会访问野指针。保护：`std::mem::forget(handler)`（`mac_open.rs:121`）。
-4. **`install` 每个进程只调一次。** 调两次会注册两个观察者，后注册的那个最终成为 odoc 处理器，前一个的 `Pairing` 永远收不到事件（不会出错，但浪费）。现状：`run_gui` 每进程只调用一次。
-5. **odoc 回调在主线程上运行，不能阻塞。** 它在 AppKit 事件分发里执行；`accept` 只做解析和一次 `mpsc::send`。如果以后在回调里做 IO 或等待，会卡住整个界面。
-6. **左右顺序 = 事件到达顺序 = `open` 的参数顺序。** P4V `%1`（depot 版本）在左。这一条**依赖系统行为**，没有文档保证（交接卡“尚未验证的假设”第 3 条）。
-7. **非 macOS 平台行为不变。** `run_gui` 的非 macOS 分支只取 inbox（`main.rs:401–:402`）。
+```mermaid
+flowchart LR
+    S[SplitOpens] -->|拒绝| E[RemoteSender.show_error]
+    S -->|完整请求| A[accept]
+    A -->|解析或入队失败| K[Responder 到 io::sink]
+    A -->|成功| Q[RemoteSender.send]
+    E --> D[poll_remote]
+    Q --> D
+    D -->|错误| H[remote_error 到 Home]
+    D -->|请求| V[open_remote]
+    V -->|有序路径相同| R[reuse_comparison]
+    V -->|新比较| F[comparison_view]
+    F -->|失败| H
+    F -->|成功| O[open_handoff]
+    V -->|合并| M[merge_view]
+    M -->|成功| O
+    M -->|失败| H
+```
+
+- **拒绝与错误。** `show_error` 送 `Err`；`poll_remote` 转 `remote_error`，`go_home` 激活或插入一个 Home，不用错误覆盖脏页。提示从卡片下方开始，按宽度折行。窗口已退出时提示也可能无法送达。`crates/bc-gui/src/remote.rs:55–66`、`crates/bc-gui/src/app.rs:471–489,844–857`、`crates/bc-gui/src/home.rs:1026,1135–1148`、`crates/bc-gui/src/app_tests.rs:865–884`。
+- **有一条容易漏看的失败路径。** `accept` 内参数解析失败或命中 `unsupported`，以及 UI 关闭导致 `send` 失败，都会走回复。文档入口使用 `Responder::new(std::io::sink())`，这些错误**不一定在 Home 可见**。这是读代码得到的限制，不是本案已发生的原因。`apps/bcompare/src/mac_open.rs:132–139`、`apps/bcompare/src/main.rs:478–490,506–529`。
+- **已打开。** `same_file_key` 优先规范化，失败回退到绝对路径；macOS 这里不主动转小写。只命中同一左右顺序时复用并重置 `disk_checked_tab`；磁盘变更另按偏好检查，不等于无条件强制重读。`crates/bc-gui/src/app.rs:298–309,426–448,570–582,1138`。P4V 可能重写同一路径的临时文件，见[磁盘重载](../features/disk-change-reload.md)。
+- **新比较。** 两边都是目录先走文件夹，否则表格优先于二进制，最后才是文本。文本左右分别 `load`，失败回 Home，成功替换唯一 Home 或追加页。`crates/bc-gui/src/home.rs:60–76`、`crates/bc-formats/src/route.rs:113–123`、`crates/bc-gui/src/app.rs:528–565,1015–1034`、`crates/bc-gui/src/text/view.rs:238–247`。
+- **合并不是普通 Diff。** 完整列表进入 `merge_launch` → `merge_view`，不按普通文件对去重。文档入口 `wait=false`；能显示页面不能证明 P4V 正在等待结果。[未验证范围](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-merge)。`apps/bcompare/src/main.rs:491–511`、`crates/bc-gui/src/app.rs:513–521,686–693`。
+
+## 维护时不能破坏的条件
+
+| 条件 | 违反后会看到什么 | 最先检查 |
+|---|---|---|
+| 声明可接收文件并在冷启动事件前安装处理器 | 系统弹“cannot open files”或只有冷启动没结果 | `tools/xtask/src/main.rs:160–169`、`apps/bcompare/src/mac_open.rs:75–86,109–122`。 |
+| 一个可用身份只代表一次调用，不用接收 PID 或相近时间作键 | 两份仓库文件互比、两份工作区文件互比；同名时更难看出 | `apps/bcompare/src/mac_open.rs:61–65`、`apps/bcompare/src/mac_open/split.rs:12–36,57–69`。用并发探针对比发送者，不要增减延迟。 |
+| 确认归属后才定左右，按输入类型区别完整列表和拆分事件 | 两个正确文件左右颠倒，或历史版本比较无故被拒 | `apps/bcompare/src/mac_open/split.rs:64–85,92–97`；按反方向投递两条单项，再单独投递完整双项。 |
+| 坏项不能被跳过；关闭或淘汰的记录不得把路径交给别的身份 | 合并降为比较、同一请求重复打开，或把前一次孤儿带入下一次 | `apps/bcompare/src/mac_open.rs:142–159,227–241`、`apps/bcompare/src/mac_open/split.rs:154–189`。 |
+| 请求判断、队列投递、UI 成功是三个不同观察点 | 日志看似成功但没页，或标签数量少于请求数 | 先看 `apps/bcompare/src/main.rs:478–529`，再看 `crates/bc-gui/src/app.rs:471–489,522–582`；检查复用和错误。 |
+| 观测记录也要独立成行 | 一行出现两段时间戳或 `pid= pid=`，不能可靠还原先后 | `crates/bc-gui/src/launch_log.rs:59–79,109–143`。预先格式化、追加写，超过上限时重置文件；不保证多个进程同时轮转没有丢行。 |
+
+## 为什么采取这些做法
+
+| 谁定 | 决定和取舍 | 来源 |
+|---|---|---|
+| 用户 | 继续用 `/Applications/Matcha` + `%1 %2`，不允许错配；不能把换调用方式作为前提。外部行为相同不等于证明内部实现相同。 | [需求与偏离](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#摘要) |
+| AI：原实现中保留的部分 | 声明通用文档类型，用启动通知接管 odoc，不接管 winit delegate。复用 `accept` 和应用内队列，代价是无调用方接收这里的回复。 | [原入口的选择](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md#摘要) |
+| AI：本次修复 | 原始发送身份包含进程代次。`acat` 在样本中跨调用相同，`tran` 为 0，`rtid` 每条不同，PID 可复用。启用 NSData、libc，允许冷启动 `ESRCH`，换取已退出时无法核验可执行路径的限制。 | [探针对照](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#逐步复现)、`apps/bcompare/Cargo.toml:28–31` |
+| AI：本次修复 | 用 P4V 临时目录角色，不拿 `#`、同名或到达顺序定左右。两个目录不同并不必然拆分；测试文件加隔离属性可复现，换通配类型声明仍能拆分。不要修改用户文件属性。 | [误判与转折](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#从结果倒查输入) |
+| AI：本次修复 | 1024 条有界状态、先消费后校验、整条解码、错误回 Home、修提示布局与整行日志。容量是折中，不是系统保证。临时回环库、独立 App 和独立 HOME 只用于实验。 | [自主决定及替代方案](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#摘要) |
+| 从代码推断 | 未配齐不会自动弹超时提示；只在缓存窗口内记得旧身份已关闭；`accept` 的错误回复可能落到 sink。不要把没有提示当成功。 | [边界](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#关键概念与细节)、`apps/bcompare/src/mac_open.rs:45–57,132–139` |
+
+## 亲眼验证与排障
+
+### 先找第一个不符合预期的观察点
+
+Tools › Options › Logging 查开关与 Name，默认 `~/Library/Logs/Matcha/launch.log`。`settings.txt` 对应键在 `crates/bc-gui/src/settings.rs:21–23,75–77,135–149`；上限默认 256 KB（`crates/bc-session/src/prefs.rs:128–145`）。日志每次写前读设置，已有记录不因关闭开关而删除。**不要先清日志**。以下只显示事件类别，完整路径在本地核对，别把未经脱敏的日志贴到公共渠道。
+
+```bash
+LOG="$HOME/Library/Logs/Matcha/launch.log"  # 若 Name 已改，替换成实际路径
+/usr/bin/plutil -lint /Applications/Matcha.app/Contents/Info.plist
+/usr/bin/plutil -extract CFBundleDocumentTypes xml1 -o - /Applications/Matcha.app/Contents/Info.plist
+rg -o 'start ppid=[0-9]+ args=\[\]|odoc p4v diff|odoc rejected: invalid document list|odoc \[' "$LOG" | tail -20
+```
+
+| 看到的原文或症状 | 怎么判断 | 下一步 |
+|---|---|---|
+| 没有新 `start` | 可能是热启动、日志关闭、路径不同或实例不同 | 查新 `odoc`、Logging 和进程路径。`crates/bc-gui/src/launch_log.rs:11–23,49–57`。 |
+| `start ppid=1 args=[]` 后没有 `odoc [` | 冷启动了，但没有可见投递 | 查包声明和 `will_finish_launching`，不要给 CLI 解析器打补丁。若刚换了 plist，在本地安装流程核对注册状态。 |
+| `odoc ["<L>", "<R>"]` | 已是一整对，不产生 `odoc p4v diff` | 查 `accept` 和目标标签页。 |
+| 两条单文件 `odoc [`，无最终记录 | 可能身份缺失、分属不同调用、只到一半、角色不互补，或日志已轮转 | 先看 `receive` 返回值；仅靠日志不能区分所有分支。 |
+| `odoc rejected: invalid document list` 或 `Cannot open: …` | 前者是解码失败，后者也可能来自视图加载 | 检查 `descriptor_paths`、`show_error` 与 `remote_error`，看是哪一层先拒绝。 |
+| `odoc p4v diff ["<L>", "<R>"]` | 只证明有序对已生成 | 若路径错，查身份和临时目录规则；若路径对，查解析、入队、视图复用。路径和内容均确认后才分析文本对齐。 |
+
+### 最小冷、热复现（已安装的 App）
+
+用临时文件，先正常退出无脏页的 Matcha；不便退出时只做热启动。以下 `/bin/bash` 命令不改 P4V；安装版会像正常打开一样更新最近记录。若要完全隔离偏好或验证 debug，改用[交接卡步骤 2–5](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#逐步复现)。
+
+```bash
+D=$(mktemp -d /private/tmp/MatchaEventCheck.XXXXXXXX) || exit 1
+P="${D}(p4v)"; APP=/Applications/Matcha.app
+mkdir -m 700 "$P" || exit 1
+mkdir -p "$P/server/depot" "$D/ws"
+for file in A B; do
+  printf '%s depot\n' "$file" > "$P/server/depot/$file#1.md"
+  printf '%s local\n' "$file" > "$D/ws/$file.md"
+done
+chmod 0555 "$P/server/depot/"*.md; chmod 0755 "$D/ws/"*.md
+/usr/bin/xattr -w com.apple.quarantine '0082;60000000;MatchaTest;' "$D/ws/"*.md
+both() {
+  /usr/bin/open -g -a "$APP" "$P/server/depot/A#1.md" "$D/ws/A.md" & a=$!
+  /usr/bin/open -g -a "$APP" "$P/server/depot/B#1.md" "$D/ws/B.md" & b=$!
+  wait "$a"; wait "$b"
+}
+both
+# 等窗口就绪，核对两个标签页，再运行下一句。wait 只等 open 返回，不等 UI。
+both
+```
+
+预期左右分别为 `A#1.md ↔ A.md`、`B#1.md ↔ B.md`；热启动可以复用。若系统本次直接送双项列表，只证明完整分支。要重现拆分，先看原始列表长度，再用[接收探针、16 组同名压力和独立 P4V 菜单步骤](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#逐步复现)。只对新建夹具加隔离属性，**不**清除或改写工作区属性。关闭测试标签后，在同一个 shell 仅清除上述四个测试文件和对应的空目录：
+
+```bash
+if [[ "$D" == /private/tmp/MatchaEventCheck.???????? && "$P" == "${D}(p4v)" ]]; then
+  rm -f "$P/server/depot/A#1.md" "$P/server/depot/B#1.md" "$D/ws/A.md" "$D/ws/B.md"
+  rmdir "$P/server/depot" "$P/server" "$P" "$D/ws" "$D"
+fi
+```
+
+### 定位断点与自动回归
+
+在仓库根编译；`rust-lldb` 以独立 debug App 的可执行路径为目标。下面为交互式命令清单，断点条件是**观察条件**，不要求 LLDB 能求值所有 Rust 泛型。`target/debug/matcha` 本身不是已注册的 App。调试完整事件时让独立 App 先运行，附加该进程后由另一个终端发起热启动；暂停调试会改变发送进程的存活状态，应再做不带断点的对照。
+
+```bash
+pwsh -ExecutionPolicy Bypass -File tools/dev-build.ps1 -NoKill
+cargo test -p bcompare --bin matcha mac_open
+cargo test -p bc-gui --lib -- rejected_external_opens multiline_error handing_off_an_already_open a_handoff_replaces launch_log::tests
+cargo test -p xtask
+```
+
+基线第一组应为 8 个 macOS 测试通过，包含 24 种交错排列、相同文件名与不同代次、缺身份、两边同类、坏项、重复、淘汰、完整列表和合并角色。其他组确认 Home、复用、日志及包声明，不得有失败。完整相关集为 `23 + 4 + 43 = 70`，命令与记录见[验收卡](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#逐步复现)。
+
+```bash
+# 先完成交接卡步骤 2 和 4，APP 指向独立测试包。只附加这个测试进程。
+PID=$(ps -axo pid=,comm= | awk -v p="$APP/Contents/MacOS/matcha" '$2==p {print $1}')
+[[ "$PID" =~ ^[0-9]+$ ]] && rust-lldb -p "$PID"
+```
+
+```text
+breakpoint set --file mac_open.rs --line 97
+breakpoint set --file split.rs --line 32
+breakpoint set --file split.rs --line 57
+breakpoint set --file split.rs --line 64
+breakpoint set --file main.rs --line 479
+breakpoint set --file app.rs --line 523
+breakpoint set --file app.rs --line 535
+continue
+```
+
+| 停在哪里 | 满足什么条件时看什么 |
+|---|---|
+| `apps/bcompare/src/mac_open.rs:97–102` | 明明点了 Diff 却无对，检查解码后 `paths` 是缺失、单项还是完整列表；别把原始描述符打印到共享日志。 |
+| `apps/bcompare/src/mac_open/split.rs:32–36` | 没有可用身份时，先分辨路径查询成功、`ESRCH` 和其他错误；不要把返回值为正时的旧 errno 当失败。 |
+| `apps/bcompare/src/mac_open/split.rs:57–64` | 第二项到来时，只确认是否命中同身份、`pending` 是等待还是关闭、两侧角色是否互补；不要导出原始系统身份。 |
+| `apps/bcompare/src/main.rs:479–492,506–529` | 已有最终记录却没有新结果，核对请求是否有两个位置参数、是否误入合并或被拒绝、队列是否还连接。 |
+| `crates/bc-gui/src/app.rs:523–540,570–582` | 已入队但窗口看似没变，观察复用命中和视图打开错误。若字节内容不符，查 `crates/bc-gui/src/text/view.rs:238–247` 与 `crates/bc-gui/src/app.rs:426–448`。 |
+
+在 LLDB 中用 `continue` 走到下次命中，结束用 `process detach`、`quit`。以上断点是维护建议，非本次现场采样来源。
 
 ## 待决与未验证
 
-（每条解决后删除。）
+当前需求[无待拍板事项](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#摘要)。解决下面任何一项后，从这里移出，写明版本、输入、观察与对应卡片后续记录。
 
-- **待拍板：P4V Merge 在 macOS 上会被配成两个比较。** [交接卡](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md)“需要我拍板的事”第 1 条。
-- **未验证：“不同目录 → 拆开”的确切规则。** 同上“尚未验证的假设”第 2 条。
-- **未验证：拆开后的顺序总等于参数顺序。** 同上第 3 条。
-- **未验证：3 秒窗口内 Finder 单文件 + P4V Diff 会误配。** 同上第 4 条。
-- **未验证：Windows 构建。** 同上第 5 条。
-- **未验证：Finder“打开方式”列表。** 同上第 6 条。
-
-## 怎么亲眼看到它工作
-
-**看日志（最快）**
-
-```sh
-: > ~/Library/Logs/Matcha/launch.log
-# 在 P4V 里点一次 Diff，或：
-/usr/bin/open -a /Applications/Matcha.app /tmp/x/a.txt ~/b.txt
-cat ~/Library/Logs/Matcha/launch.log
-```
-
-预期（冷启动、不同目录）：
-
-```
-<时间> pid=<N> start ppid=1 args=[]
-<时间> pid=<N> odoc ["/private/tmp/x/a.txt"]
-<时间> pid=<N> odoc ["/Users/<你>/b.txt"]
-```
-
-搜这些原文判断走了哪条通道：`args=[]` + `odoc` = 文档事件；`args=["…", "…"]` 且没有 `odoc` = 命令行参数；只有 `start`、没有 `odoc` = 文件没投进来（查 Info.plist / lsregister）。
-
-**看 P4V 实际执行了什么**
-
-```sh
-cat > /tmp/watch.sh <<'EOF'
-#!/bin/sh
-out=/tmp/watch.log; : > "$out"
-end=$(( $(date +%s) + 900 ))
-while [ "$(date +%s)" -lt "$end" ]; do
-  ps -axo pid=,ppid=,args= | grep -E '(/usr/bin/open|MacOS/matcha|[ /]open )' | grep -v grep >> "$out"
-  sleep 0.05
-done
-EOF
-chmod +x /tmp/watch.sh && /tmp/watch.sh &
-# 先自己 open -a 一次确认能记录，再在 P4V 里操作
-sort -u /tmp/watch.log
-```
-
-预期：`… /usr/bin/open -a /Applications/Matcha.app <%1> <%2>`。
-
-**看系统是否认得文档类型**
-
-```sh
-plutil -p /Applications/Matcha.app/Contents/Info.plist | grep -A8 CFBundleDocumentTypes
-/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Matcha.app
-```
-
-**跑测试**
-
-```sh
-cargo test -p bcompare --bin matcha mac_open   # 预期 5 passed
-cargo test -p xtask                            # 预期 4 passed
-```
-
-**下断点**（`rust-lldb` 附加到 `/Applications/Matcha.app/Contents/MacOS/matcha`，或在 debug 版上运行；注意 debug 版不是 .app，收不到 odoc——要把 debug 二进制拷进一个 .app 包里或用 `cargo xtask dist --debug` 后安装）：
-
-- `mac_open::Pairing::push` —— 条件 `paths.len() == 1`，看 `pending` 的变化；
-- `matcha::open_documents` —— 看最终交出的 `paths` 顺序；
-- `bc_gui::app::MatchaApp::open_remote` —— 看 `left`/`right` 是否都为 `Some`。
+1. [调用方和系统版本变化](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-sender)：确认仍一对一进程；若改用常驻发送者，应寻找请求级标识或完整投递协议。
+2. [其他临时目录、反向比较](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-roles)：现规则不是通用的参数顺序恢复器。
+3. [真实 P4V Merge 等待及回写](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-merge)：同一事件 3/4 参数测试不等于端到端验收。
+4. [参考软件的内部实现](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md#verify-reference)：包声明和行为对照不能证明内部使用什么字段。
 
 ## 相关文档
 
-- 功能文档：[`docs/features/gui-shell.md`](../features/gui-shell.md)“macOS 打开文档事件”一条；P4V 合并配置：[`docs/features/text-merge.md`](../features/text-merge.md)“P4V 配置”。
-- 单实例协议（Windows）：`crates/bc-instance`。
-- 打包与安装：[`.agents/skills/matcha-publish/SKILL.md`](../../.agents/skills/matcha-publish/SKILL.md)。
+- [命令行与 P4V Diff](../features/cli-and-scripting.md#macos-p4v-diff) · [GUI、日志与标签页](../features/gui-shell.md) · [合并配置](../features/text-merge.md#p4v-配置)。
 
 ## 相关交接卡
 
-- 2026-12-11 [macos-p4v-open-documents-pairing](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md)：P4V 报“cannot open files in the Markdown format”与“只开主页”两轮排障；声明文档类型、接管 odoc、配对拆开的单文件事件、加启动诊断日志。
+- 2026-12-25 [macos-p4v-isolate-concurrent-diffs](../handoffs/2026-12-25-macos-p4v-isolate-concurrent-diffs.md)：从两对交错样本找到发送进程边界，分别验证请求归属、左右角色和 UI 结果。
+- 2026-12-11 [macos-p4v-open-documents-pairing](../handoffs/2026-12-11-macos-p4v-open-documents-pairing.md)：首次定位 `open -a`、包声明和启动时机；保留当时证据，不再使用按时间配对的实现。

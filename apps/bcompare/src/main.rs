@@ -390,12 +390,11 @@ fn run_gui(
     options: bc_gui::LaunchOptions,
     remote: Option<(RemoteSender, RemoteInbox)>,
 ) -> ExitCode {
-    // macOS：Finder / `open -a` / P4V（Diff 应用填 Matcha.app）把文件作为 odoc 事件投给本进程，
-    // 与单实例转交一样开新标签页。没有单实例通道（`/solo`、开发运行）时也自建一条。
+    // Finder / open -a 可能在没有单实例通道时（/solo 等）投递 odoc，也要能通知 UI。
     #[cfg(target_os = "macos")]
     let remote = {
         let (sender, inbox) = remote.unwrap_or_else(bc_gui::remote::channel);
-        mac_open::install(move |paths| open_documents(&sender, paths));
+        mac_open::install(sender);
         Some(inbox)
     };
     #[cfg(not(target_os = "macos"))]
@@ -472,21 +471,6 @@ fn hand_off(name: &str, args: Vec<String>, wait: bool) -> Option<ExitCode> {
             exit(Code::LauncherCannotWait)
         }
     })
-}
-
-/// macOS 打开文档事件：文件按事件顺序当作位置参数（两个 = 左右比较，三/四个 = 合并），
-/// 不等待、无人接收回复。
-#[cfg(target_os = "macos")]
-fn open_documents(sender: &RemoteSender, paths: Vec<PathBuf>) {
-    let request = Request {
-        cwd: std::env::current_dir().unwrap_or_default(),
-        args: paths
-            .iter()
-            .map(|path| path.to_string_lossy().into_owned())
-            .collect(),
-        wait: false,
-    };
-    accept(sender, request, Responder::new(std::io::sink()));
 }
 
 /// 常驻实例侧（监听线程）：按调用方工作目录解析参数，投递给 UI 线程。不等待的请求

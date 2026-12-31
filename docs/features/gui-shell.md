@@ -35,26 +35,23 @@
   （`matcha-compc`）复用标签页时，与先前的等待方一起在该页关闭时得到通知。
   代码：`app.rs` 的 `reuse_comparison` / `same_file_key`；测试 `handing_off_an_already_open_comparison_reuses_its_tab`。
 - **转交替换唯一的 Home 页**：转交来的比较 / 合并 / 已保存会话到达时，若窗口里只有一个 Home 页
-  （Finder / P4V 经 odoc 冷启动时先以 Home 起窗，或常驻实例空闲在 Home），直接用它替换该页而不是追加；
+  （Finder 经 odoc 冷启动时先以 Home 起窗，或常驻实例空闲在 Home），直接用它替换该页而不是追加；
   于是只看一个 diff 时 Esc 一次即关页退出，不必再关一次 Home。已有其他标签页时照旧追加新页。
   代码：`app.rs` 的 `open_handoff`；测试 `a_handoff_replaces_a_lone_home_tab_so_one_escape_exits`。
-- **macOS 打开文档事件**：P4V（Diff Application 不论填 `/Applications/Matcha.app` 还是其中的
-  `Contents/MacOS/matcha`，实测都执行 `/usr/bin/open -a /Applications/Matcha.app <%1> <%2>`）、Finder
-  “打开方式”、`open -a Matcha a b` 都不走命令行参数，而是由 LaunchServices 发 odoc Apple Event。
+- **macOS 打开文档事件**：Finder“打开方式”和 `open -a Matcha a b` 走 LaunchServices 的 odoc，
+  不等于传命令行参数。完整事件内的列表按原序打开（两个比较，三/四个合并，不等待）。
+  [P4V Diff](cli-and-scripting.md#macos-p4v-diff) 沿用 `/Applications/Matcha` + `%1 %2`。
+  单文件事件只允许在同一个一次性 `open` 发送进程身份下还原 P4V 仓库版本与工作区文件；
+  不同调用即使并发、同名或 PID 被复用也不得混合。不按时间窗口或文件名寻找另一侧。
+  无法确认的组合、缺少身份的单文件或损坏的列表不打开比较；Home 提示放在卡片下方。
   `Info.plist` 的 `CFBundleDocumentTypes`（`public.item`，Viewer，`LSHandlerRank=Alternate`，不抢默认程序）
-  让系统肯投递，否则弹 “Matcha cannot open files in the … format”；进程在
-  `applicationWillFinishLaunching` 接管 odoc。**两个文件不在同一目录时系统拆成两个单文件 odoc**
-  （P4V 的 depot 临时文件与工作区文件必然如此，实测相隔 13–180 ms）：单文件事件先记下，3 秒内的下一个
-  单文件事件与它配成左右一对（先到为左）；一次带多个文件的事件直接交出。凑齐的文件按位置参数走单实例
-  转交同一路径（两个 = 比较，三/四个 = 合并），冷启动与已运行都开比较标签页（冷启动时替换启动的 Home 页）；odoc 不等待合并结果。
-  诊断：每次启动的命令行参数与收到的 odoc 记到 `~/Library/Logs/Matcha/launch.log`（默认位置，超过 256 KB 从头写），
-  开关、位置与大小见下条“启动诊断日志”。
-  代码：`apps/bcompare/src/mac_open.rs`（`Pairing`、`trace`）、`main.rs` 的 `open_documents`、`tools/xtask` 的
-  `info_plist`；测试 `mac_open::tests`、`macos_bundles_the_binaries_and_links_the_command_line_tools`。
+  让系统投递事件；在 `applicationWillFinishLaunching` 接管 odoc。
+  代码：`apps/bcompare/src/mac_open.rs`、`main.rs` 的 `accept`、`bc-gui` 的 `remote.rs` / `app.rs`；
+  测试：`cargo test -p bcompare --bin matcha mac_open`。详见[入口地图](../maps/macos-open-documents.md)。
 - **启动诊断日志**（Tools › Options › Logging，仅 macOS 可用；布局参照 P4V Preferences › Logging）：分组框
   “Logging to a file”里有三项设置——
   - **Enable launch logging to file**（默认开）：每次启动的命令行参数（`start ppid=… args=[…]`）与每条 odoc 的文件列表
-    （`odoc […]`）各追加一行，行首 `<unix 秒.毫秒> pid=<pid>`。取消勾选后不再写入，已有文件保留。
+    （`odoc […]`）各追加一行，行首 `<unix 秒.毫秒> pid=<pid>`。并发启动时整行追加，避免不同进程的时间、PID 和路径交织。取消勾选后不再写入，已有文件保留。
   - **Name** + **Select...**：日志文件，默认 `~/Library/Logs/Matcha/launch.log`。可直接输入完整路径（`~/` 开头按主目录展开）
     或用 Select... 的系统保存对话框选；留空或填回标准位置都按“默认”保存。相对路径、已存在的文件夹在 OK / Apply 时报错，
     对话框不关。改了位置后旧文件原样留着。

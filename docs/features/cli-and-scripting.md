@@ -73,6 +73,26 @@ macOS [本地发布](../../.agents/skills/matcha-publish/SKILL.md)会把本次�
 
 速查手册：`.agents/skills/matcha-cli/SKILL.md`。
 
+### macOS P4V Diff
+
+P4V › Preferences › Diff › Other application 保持原配置，不需要脚本或额外的启动器：
+
+| 字段 | 内容 |
+|---|---|
+| Application | `/Applications/Matcha`（选择 `Matcha.app`） |
+| Arguments | `%1 %2` |
+
+P4V 对每次 Diff 单独执行 `open -a Matcha.app <左> <右>`。若 macOS 拆开投递，
+Matcha 按系统提供的**原始发送进程身份**隔离各次调用。对于 P4V 的仓库版本与工作区比较，
+仓库临时版本在左，工作区文件在右；不按事件先后决定左右。不能确认的组合不开比较。
+同一事件交付的两个文件仍按原序比较。此处只指 **Diff**，不改 Merge。
+
+验收：在 Pending 多选两个不同文件后点 Diff，分别在 Matcha 未运行和已运行时测试。
+应在一个窗口得到两组正确的比较，不能是仓库文件互比或工作区文件互比。启动日志默认在
+`~/Library/Logs/Matcha/launch.log`，`args=[]` 为正常的 App 调用；若收到四条交错的单文件
+`odoc`，检查两条 `odoc p4v diff` 记录及界面里的左右完整路径。
+[打开文档事件的限制及诊断](../maps/macos-open-documents.md)。
+
 ## 深入阅读
 
 - 文本合并、退出码与 P4V 配置：[text-merge.md](text-merge.md)
